@@ -2,14 +2,18 @@
 
 from __future__ import annotations
 
+import base64
+import hashlib
+import hmac
 import json
 import os
+import re
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
 import uuid
-from typing import Any, Callable, Dict, Iterable, Iterator, List, Optional, Union
+from typing import Any, Callable, Dict, Iterable, Iterator, List, Mapping, Optional, Union
 
 DEFAULT_BASE_URL = "https://api.askcrawl.com"
 Money = Union[str, int, float]
@@ -70,6 +74,7 @@ class AskCrawl:
         body: Optional[Dict[str, Any]] = None,
         headers: Optional[Dict[str, str]] = None,
         safe: bool = False,
+        timeout: Optional[float] = None,
     ) -> Dict[str, Any]:
         """Send one request and return the whole response (``code``, ``request_id``, ``data`` and ``page``).
 
@@ -79,7 +84,7 @@ class AskCrawl:
         url = self.base_url + path
         if query:
             url += "?" + urllib.parse.urlencode({k: _text(v) for k, v in query.items() if v is not None})
-        sent = {"Authorization": f"Bearer {self.api_key}", "Accept": "application/json", "User-Agent": "askcrawl-python/0.1.0"}
+        sent = {"Authorization": f"Bearer {self.api_key}", "Accept": "application/json", "User-Agent": "askcrawl-python/0.2.1"}
         if self.source:
             sent["X-Source"] = self.source
         if body is not None:
@@ -93,7 +98,7 @@ class AskCrawl:
         while True:
             attempt += 1
             try:
-                with urllib.request.urlopen(urllib.request.Request(url, data=data, method=method, headers=sent), timeout=self.timeout) as response:
+                with urllib.request.urlopen(urllib.request.Request(url, data=data, method=method, headers=sent), timeout=timeout or self.timeout) as response:
                     return json.load(response)
             except urllib.error.HTTPError as error:
                 try:
@@ -129,16 +134,28 @@ class AskCrawl:
         *,
         max_price: Money,
         idempotency_key: Optional[str] = None,
+        webhook_url: Optional[str] = None,
+        wait: Optional[int] = None,
         **options: Any,
     ) -> Dict[str, Any]:
         """Submit a collection job (charged). Returns the job at once, before any answer is collected.
 
         ``max_price`` is required: if the job could cost more, nothing is submitted or charged.
         Pass your own ``idempotency_key`` to make retries across restarts safe. A submitted job cannot be cancelled.
+        ``webhook_url``: a public https URL that gets a signed ``job.completed`` event when the job ends (check it with
+        ``verify_webhook``). ``wait``: up to 50 seconds to hold the reply until the job ends; if it ends in time the
+        returned job is finished, otherwise check it later as usual.
         Other options (``country``, ``region``, ``tier``, ``prompt_set``, ``tags`` …) go straight into the request body.
         """
         headers = {"Idempotency-Key": idempotency_key or f"askcrawl-python-{uuid.uuid4()}", "X-Max-Price": _text(max_price)}
-        return self._item("POST", "/v1/answers", body={"prompts": prompts, "engines": engines, "samples": samples, **options}, headers=headers)
+        body: Dict[str, Any] = {"prompts": prompts, "engines": engines, "samples": samples, **options}
+        if webhook_url is not None:
+            body["webhook_url"] = webhook_url
+        timeout = None
+        if wait is not None:
+            body["wait"] = wait
+            timeout = max(self.timeout, wait + 15)
+        return self._item("POST", "/v1/answers", body=body, headers=headers, timeout=timeout)
 
     def job(self, job_id: str) -> Dict[str, Any]:
         """A job's status, counts, held and charged amounts."""
@@ -240,6 +257,55 @@ class AskCrawl:
             cursor = (page.get("page") or {}).get("next_cursor")
             if not cursor:
                 return
+
+
+class WebhookError(Exception):
+    """A webhook that could not be verified: refuse it (for example with HTTP 400)."""
+
+
+def verify_webhook(
+    secret: str,
+    headers: Mapping[str, str],
+    body: Union[bytes, str],
+    tolerance: int = 300,
+    *,
+    now: Optional[float] = None,
+) -> Dict[str, Any]:
+    """Check a webhook's signature and return the event.
+
+    ``secret`` is the ``whsec_…`` signing secret from the console, ``headers`` the request headers (any case)
+    and ``body`` the raw request body exactly as received, before any JSON parsing. Raises ``WebhookError``
+    when the signature does not match or the timestamp is more than ``tolerance`` seconds away, and ``ValueError``
+    when ``secret`` is not a whole ``whsec_…`` secret (empty, cut short or missing the prefix).
+    """
+    key = _webhook_key(secret)
+    lower = {k.lower(): v for k, v in headers.items()}
+    msg_id, timestamp, signatures = lower.get("webhook-id"), lower.get("webhook-timestamp"), lower.get("webhook-signature")
+    if not msg_id or not timestamp or not signatures:
+        raise WebhookError("missing webhook-id, webhook-timestamp or webhook-signature")
+    try:
+        sent_at = int(timestamp)
+    except ValueError:
+        raise WebhookError("webhook-timestamp is not a number") from None
+    if abs((time.time() if now is None else now) - sent_at) > tolerance:
+        raise WebhookError("webhook-timestamp is too far from now")
+    raw = body.encode() if isinstance(body, str) else body
+    expected = base64.b64encode(hmac.new(key, f"{msg_id}.{timestamp}.".encode() + raw, hashlib.sha256).digest()).decode()
+    if not any(hmac.compare_digest(each.encode(), f"v1,{expected}".encode()) for each in signatures.split()):
+        raise WebhookError("no signature matches")
+    return json.loads(raw)
+
+
+_SECRET = re.compile(r"whsec_[A-Za-z0-9+/]{43}=")
+
+
+def _webhook_key(secret: str) -> bytes:
+    if not isinstance(secret, str) or not _SECRET.fullmatch(secret):
+        raise ValueError("secret must be the whole whsec_… signing secret from the console")
+    key = base64.b64decode(secret[len("whsec_"):], validate=True)
+    if len(key) != 32:
+        raise ValueError("secret must be the whole whsec_… signing secret from the console")
+    return key
 
 
 def _text(value: Any) -> str:

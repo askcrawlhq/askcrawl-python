@@ -13,7 +13,7 @@
 Docs: https://www.askcrawl.com/docs/
 """
 
-from .client import AskCrawl, AskCrawlError
+from .client import AskCrawl, AskCrawlError, WebhookError, verify_webhook
 
-__all__ = ["AskCrawl", "AskCrawlError"]
-__version__ = "0.1.0"
+__all__ = ["AskCrawl", "AskCrawlError", "WebhookError", "verify_webhook"]
+__version__ = "0.2.1"

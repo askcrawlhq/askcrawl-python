@@ -1,11 +1,15 @@
 """Offline tests: a local HTTP server stands in for the API. Run with `python -m unittest`."""
 
+import base64
+import hashlib
+import hmac
 import json
 import threading
+import time
 import unittest
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
-from askcrawl import AskCrawl, AskCrawlError
+from askcrawl import AskCrawl, AskCrawlError, WebhookError, verify_webhook
 
 SEEN = []
 SCRIPT = {}
@@ -124,6 +128,65 @@ class ClientTest(unittest.TestCase):
         self.assertEqual(out["meta"]["charged"], "0.001")
         self.assertIn("query=best+crm", SEEN[0]["path"])
         self.assertEqual(SEEN[0]["headers"]["X-Max-Price"], "0.01")
+
+
+    def test_ask_sends_webhook_url_and_wait(self):
+        SCRIPT["POST /v1/answers"] = [(202, {"code": "ok", "data": {"item": {"id": "j1"}}})]
+        self.client.ask(["q"], ["deepseek.api"], max_price="0.01", webhook_url="https://example.com/hook", wait=30)
+        self.assertEqual(SEEN[0]["body"]["webhook_url"], "https://example.com/hook")
+        self.assertEqual(SEEN[0]["body"]["wait"], 30)
+
+    def test_ask_without_options_sends_neither(self):
+        SCRIPT["POST /v1/answers"] = [(202, {"code": "ok", "data": {"item": {"id": "j1"}}})]
+        self.client.ask(["q"], ["deepseek.api"], max_price="0.01")
+        self.assertNotIn("webhook_url", SEEN[0]["body"])
+        self.assertNotIn("wait", SEEN[0]["body"])
+
+
+SECRET = "whsec_" + base64.b64encode(b"0123456789abcdef0123456789abcdef").decode()
+
+
+def signed(body, *, secret=SECRET, msg_id="evt_1", at=None):
+    at = str(int(time.time()) if at is None else at)
+    key = base64.b64decode(secret[len("whsec_"):])
+    sig = base64.b64encode(hmac.new(key, f"{msg_id}.{at}.{body}".encode(), hashlib.sha256).digest()).decode()
+    return {"Webhook-Id": msg_id, "Webhook-Timestamp": at, "Webhook-Signature": f"v1,{sig}"}
+
+
+class WebhookTest(unittest.TestCase):
+    body = '{"id":"evt_1","type":"job.completed","data":{"job":{"id":"j1"}}}'
+
+    def test_valid_signature_returns_the_event(self):
+        event = verify_webhook(SECRET, signed(self.body), self.body.encode())
+        self.assertEqual(event["type"], "job.completed")
+
+    def test_wrong_signature_is_refused(self):
+        other = "whsec_" + base64.b64encode(b"another-secret-another-secret-00").decode()
+        with self.assertRaises(WebhookError):
+            verify_webhook(SECRET, signed(self.body, secret=other), self.body)
+
+    def test_changed_body_is_refused(self):
+        with self.assertRaises(WebhookError):
+            verify_webhook(SECRET, signed(self.body), self.body.replace("j1", "j2"))
+
+    def test_old_timestamp_is_refused(self):
+        with self.assertRaises(WebhookError):
+            verify_webhook(SECRET, signed(self.body, at=int(time.time()) - 301), self.body)
+
+    def test_any_of_several_signatures_is_enough(self):
+        headers = signed(self.body)
+        headers["Webhook-Signature"] = "v1,bm90LWl0 " + headers["Webhook-Signature"]
+        self.assertEqual(verify_webhook(SECRET, headers, self.body)["id"], "evt_1")
+
+    def test_missing_headers_are_refused(self):
+        with self.assertRaises(WebhookError):
+            verify_webhook(SECRET, {}, self.body)
+
+    def test_secret_that_is_empty_cut_short_or_not_whsec_is_a_config_error(self):
+        short = "whsec_" + base64.b64encode(b"x" * 16).decode()
+        for secret in ["", "whsec_", SECRET[:-5], SECRET[len("whsec_"):], short, SECRET + "x"]:
+            with self.assertRaises(ValueError, msg=secret):
+                verify_webhook(secret, signed(self.body), self.body)
 
 
 if __name__ == "__main__":

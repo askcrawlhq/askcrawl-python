@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "askcrawl"
-version = "0.1.0"
+version = "0.2.1"
 description = "Python client for AskCrawl: collect real answers and sources from AI platforms, with repeated samples and saved evidence."
 readme = "README.md"
 requires-python = ">=3.9"

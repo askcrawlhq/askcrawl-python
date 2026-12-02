@@ -51,7 +51,8 @@ for row in report["rows"]:
 | Method | Endpoint | Cost |
 |---|---|---|
 | `quote(prompts, engines, samples)` | `POST /v1/answers/quote` | Free |
-| `ask(prompts, engines, samples, max_price=…)` | `POST /v1/answers` | Per answer |
+| `ask(prompts, engines, samples, max_price=…, webhook_url=…, wait=…)` | `POST /v1/answers` | Per answer |
+| `verify_webhook(secret, headers, body)` | Checks a `job.completed` delivery | Free |
 | `job(id)`, `wait(id)` | `GET /v1/jobs/{id}` | Free |
 | `answers(job_id)` (follows pages), `answer(id)`, `evidence(id)` | `GET /v1/answers…` | Free |
 | `visibility(job_ids, brand=…, domains=…)`, `compare(a, b, …)` | `POST /v1/reports/…` | Free |
@@ -60,6 +61,36 @@ for row in report["rows"]:
 | `request(method, path, …)` | Anything else in the [OpenAPI spec](https://www.askcrawl.com/openapi.json) | |
 
 Platform IDs, prices and supported regions: [askcrawl.com/engines](https://www.askcrawl.com/engines/), or `client.catalog()`.
+
+## Wait for fast platforms
+
+Some platforms answer in seconds (for example `deepseek.api`, `perplexity.api`, `claude.api`). Pass `wait` (up to 50 seconds) and the reply is held until the job ends. If it ended in time, the returned job is finished; if not, it is the usual reply and you check later.
+
+```python
+job = client.ask(["best crm for small business"], ["deepseek.api"], max_price="0.05", wait=30)
+if job["counts"]["pending"] == 0:
+    answers = list(client.answers(job["id"]))
+```
+
+## Webhooks
+
+Pass `webhook_url` (a public `https` URL) and a signed `job.completed` event is POSTed to it when the job ends. It carries the job (status, counts, amount charged) and links to the answers, not the answers themselves. Create the signing secret in [Console → Settings](https://www.askcrawl.com/console/settings/), then check each delivery with the raw body:
+
+```python
+import os
+
+from askcrawl import WebhookError, verify_webhook
+
+def handle(headers, raw_body):  # raw_body: the bytes as received, before parsing
+    try:
+        event = verify_webhook(os.environ["ASKCRAWL_WEBHOOK_SECRET"], headers, raw_body)
+    except WebhookError:
+        return 400
+    job = event["data"]["job"]  # use event["id"] to ignore repeated deliveries
+    return 200
+```
+
+Anything but a 2xx is retried, at most 6 attempts in all (7 when we could not tell whether one got through), with the same event ID. The secret must be the whole `whsec_…` value from the console; an empty or cut-short one raises a `ValueError` rather than a `WebhookError`. Details: [Webhooks](https://www.askcrawl.com/docs/webhooks/).
 
 ## Charging and retries
 
