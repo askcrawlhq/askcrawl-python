@@ -1,0 +1,35 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "askcrawl"
+version = "0.1.0"
+description = "Python client for AskCrawl: collect real answers and sources from AI platforms, with repeated samples and saved evidence."
+readme = "README.md"
+requires-python = ">=3.9"
+license = { text = "MIT" }
+authors = [{ name = "AskCrawl", email = "support@askcrawl.com" }]
+keywords = ["ai search", "generative engine optimization", "geo", "llm visibility", "chatgpt", "perplexity", "ai overviews", "brand monitoring", "serp api", "mcp"]
+classifiers = [
+  "Development Status :: 4 - Beta",
+  "Intended Audience :: Developers",
+  "License :: OSI Approved :: MIT License",
+  "Operating System :: OS Independent",
+  "Programming Language :: Python :: 3",
+  "Topic :: Internet :: WWW/HTTP",
+  "Topic :: Software Development :: Libraries",
+  "Typing :: Typed",
+]
+
+[project.urls]
+Homepage = "https://www.askcrawl.com"
+Documentation = "https://www.askcrawl.com/docs/"
+Source = "https://github.com/askcrawlhq/askcrawl-python"
+Pricing = "https://www.askcrawl.com/pricing/"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+askcrawl = ["py.typed"]
