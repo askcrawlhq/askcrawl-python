@@ -1,23 +1,29 @@
 [build-system]
-requires = ["setuptools>=68"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "askcrawl"
-version = "0.2.2"
-description = "Python client for AskCrawl: collect real answers and sources from AI platforms, with repeated samples and saved evidence."
+version = "0.2.3"
+description = "AI search visibility / GEO data API for Python: real answers, cited sources and brand mentions from ChatGPT, Perplexity, Gemini, AI Overviews, DeepSeek, Doubao (豆包), Yuanbao (元宝), Qwen (千问) and more. AI 可见度 / GEO 监测数据接口。"
 readme = "README.md"
 requires-python = ">=3.9"
-license = { text = "MIT" }
+license = "MIT"
+license-files = ["LICENSE"]
 authors = [{ name = "AskCrawl", email = "support@askcrawl.com" }]
-keywords = ["ai search", "generative engine optimization", "geo", "llm visibility", "chatgpt", "perplexity", "ai overviews", "brand monitoring", "serp api", "mcp"]
+keywords = ["ai search visibility api", "ai visibility api", "geo api", "generative engine optimization", "geo monitoring", "llm visibility", "llm answer scraping", "ai answer scraper", "llm citation tracking", "ai brand monitoring", "share of voice", "chatgpt api", "chatgpt search", "perplexity api", "gemini", "ai overviews", "ai mode", "copilot", "claude", "deepseek api", "doubao api", "yuanbao", "qwen", "ernie", "baidu ai search", "mcp", "AI 可见度", "GEO 监测", "GEO 数据接口", "生成式引擎优化", "AI 搜索优化", "AI 品牌监测", "AI 引用来源", "豆包 API", "DeepSeek 接口", "元宝", "千问", "文心"]
 classifiers = [
   "Development Status :: 4 - Beta",
   "Intended Audience :: Developers",
-  "License :: OSI Approved :: MIT License",
+  "Intended Audience :: Information Technology",
+  "Natural Language :: English",
+  "Natural Language :: Chinese (Simplified)",
   "Operating System :: OS Independent",
   "Programming Language :: Python :: 3",
   "Topic :: Internet :: WWW/HTTP",
+  "Topic :: Internet :: WWW/HTTP :: Indexing/Search",
+  "Topic :: Scientific/Engineering :: Artificial Intelligence",
+  "Topic :: Office/Business",
   "Topic :: Software Development :: Libraries",
   "Typing :: Typed",
 ]
@@ -27,6 +33,8 @@ Homepage = "https://www.askcrawl.com"
 Documentation = "https://www.askcrawl.com/docs/"
 Source = "https://github.com/askcrawlhq/askcrawl-python"
 Pricing = "https://www.askcrawl.com/pricing/"
+Changelog = "https://github.com/askcrawlhq/askcrawl-python/blob/main/CHANGELOG.md"
+"中文文档" = "https://www.askcrawl.com/zh/docs/"
 
 [tool.setuptools.packages.find]
 where = ["src"]
