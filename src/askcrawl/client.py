@@ -84,7 +84,7 @@ class AskCrawl:
         url = self.base_url + path
         if query:
             url += "?" + urllib.parse.urlencode({k: _text(v) for k, v in query.items() if v is not None})
-        sent = {"Authorization": f"Bearer {self.api_key}", "Accept": "application/json", "User-Agent": "askcrawl-python/0.2.3"}
+        sent = {"Authorization": f"Bearer {self.api_key}", "Accept": "application/json", "User-Agent": "askcrawl-python/0.2.4"}
         if self.source:
             sent["X-Source"] = self.source
         if body is not None:

@@ -4,14 +4,14 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "askcrawl"
-version = "0.2.3"
-description = "AI search visibility / GEO data API for Python: real answers, cited sources and brand mentions from ChatGPT, Perplexity, Gemini, AI Overviews, DeepSeek, Doubao (豆包), Yuanbao (元宝), Qwen (千问) and more. AI 可见度 / GEO 监测数据接口。"
+version = "0.2.4"
+description = "Official Python client for the hosted AskCrawl API: get ChatGPT, Perplexity, Google AI Overview, Doubao (豆包) and DeepSeek answers with sources and search queries as JSON. Calls the remote API; the package itself does not scrape. AskCrawl 官方客户端：调用远程 AskCrawl API，拿到 ChatGPT、Perplexity、Google AI 概览、豆包、DeepSeek 等的网页回答、引用来源和检索词（JSON）。"
 readme = "README.md"
 requires-python = ">=3.9"
 license = "MIT"
 license-files = ["LICENSE"]
 authors = [{ name = "AskCrawl", email = "support@askcrawl.com" }]
-keywords = ["ai search visibility api", "ai visibility api", "geo api", "generative engine optimization", "geo monitoring", "llm visibility", "llm answer scraping", "ai answer scraper", "llm citation tracking", "ai brand monitoring", "share of voice", "chatgpt api", "chatgpt search", "perplexity api", "gemini", "ai overviews", "ai mode", "copilot", "claude", "deepseek api", "doubao api", "yuanbao", "qwen", "ernie", "baidu ai search", "mcp", "AI 可见度", "GEO 监测", "GEO 数据接口", "生成式引擎优化", "AI 搜索优化", "AI 品牌监测", "AI 引用来源", "豆包 API", "DeepSeek 接口", "元宝", "千问", "文心"]
+keywords = ["ai answers api", "ai answer api", "chatgpt answers json", "ai overview api", "google ai overview api", "perplexity sources", "search queries", "query fan-out", "ai citations api", "AI 回答接口", "检索词", "ai search visibility api", "ai visibility api", "geo api", "generative engine optimization", "geo monitoring", "llm visibility", "llm answer scraping", "ai answer scraper", "llm citation tracking", "ai brand monitoring", "share of voice", "chatgpt api", "chatgpt search", "perplexity api", "gemini", "ai overviews", "ai mode", "copilot", "claude", "deepseek api", "doubao api", "yuanbao", "qwen", "ernie", "baidu ai search", "mcp", "AI 可见度", "GEO 监测", "GEO 数据接口", "生成式引擎优化", "AI 搜索优化", "AI 品牌监测", "AI 引用来源", "豆包 API", "DeepSeek 接口", "元宝", "千问", "文心"]
 classifiers = [
   "Development Status :: 4 - Beta",
   "Intended Audience :: Developers",

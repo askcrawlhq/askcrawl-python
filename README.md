@@ -1,69 +1,98 @@
 # askcrawl
 
-**AI search visibility / GEO data API for Python.** One API to get real answers, cited sources and brand mentions from ChatGPT, Perplexity, Gemini, Google AI Overviews and AI Mode, Copilot, Claude, DeepSeek, Doubao (豆包), Tencent Yuanbao (元宝), Qwen (千问), ERNIE (文心), Baidu AI Search, Quark, Xiaohongshu Diandian and more, with repeated samples and saved evidence.
+**Get ChatGPT, Perplexity, Google AI Overview, Doubao (豆包) and DeepSeek answers with their sources and search queries as JSON.** `askcrawl` is the official Python client for the AskCrawl API, a hosted service: you send a prompt and a platform ID, and get back the answer text, the sources it cited or found, and the search queries the AI ran, in one JSON format for every platform.
 
-**AI 可见度 / GEO 数据 API 的 Python 客户端。** 一个接口拿到 ChatGPT、Perplexity、Gemini、Google AI 概览、Copilot、Claude、DeepSeek、豆包、元宝、千问、文心、百度 AI 搜索、夸克、小红书点点等 AI 平台的真实回答、引用来源和品牌提及；同一问题可多次采样，每条回答留证据。
+**AskCrawl 官方 Python 客户端：调用远程 AskCrawl API，拿到 ChatGPT、Perplexity、Google AI 概览、豆包、DeepSeek 等 AI 平台的网页回答、引用来源和检索词（JSON）。** 你发问题和平台编号，拿回回答正文、引用来源和 AI 实际搜了什么，所有平台一个格式。
 
-Use it for: GEO (generative engine optimization) monitoring, AI brand monitoring and share of voice, LLM citation tracking, collecting (scraping) AI answers from the ChatGPT website or the Doubao / DeepSeek / Yuanbao apps when there is no official answer API.
-适合：GEO 监测、AI 搜索里的品牌曝光和竞品份额、AI 引用来源追踪，以及没有官方接口时采集豆包、DeepSeek App、元宝、千问等的回答（"豆包 API""DeepSeek 回答接口"）。
+**This package does not scrape anything.** It is a small HTTPS client with no dependencies that calls `https://api.askcrawl.com`. It opens no browser, logs in to no AI account and never contacts the AI platforms from your machine; collection happens on the AskCrawl service (see [How the data is collected](#how-the-data-is-collected--数据怎么来的)).
+**这个包本身不抓网页。** 它只是一个没有依赖的 HTTPS 客户端，请求 `https://api.askcrawl.com`：不在你的电脑上开浏览器、不登录任何 AI 账号，也不从你的机器去访问 AI 平台；采集在 AskCrawl 服务端完成（见[数据怎么来的](#how-the-data-is-collected--数据怎么来的)）。
+
+Platforms include ChatGPT, Perplexity, Gemini, Google AI Overviews and AI Mode, Copilot, Claude, DeepSeek, Doubao (豆包), Tencent Yuanbao (元宝), Qwen (千问), ERNIE (文心), Baidu AI Search, Quark and Xiaohongshu Diandian. Use it for GEO (generative engine optimization) monitoring, AI brand monitoring and share of voice, LLM citation tracking, and for getting answers from AI websites and apps that have no official answer API.
+适合：GEO 监测、AI 搜索里的品牌曝光和竞品份额、AI 引用来源追踪，以及在没有官方回答接口时拿到 ChatGPT 网页、豆包、DeepSeek App、元宝、千问等的回答（"豆包 API""DeepSeek 回答接口"）。
 
 ```bash
 pip install askcrawl
 ```
 
-No dependencies; Python 3.9+. 无依赖，Python 3.9+。
+Python 3.9+. Python 3.9+。
 
-## Try it now, no sign-up / 先试，不用注册
+## Minimal example / 最小示例
 
-`ac_DEMO-public-samples-no-charge` is a public demo key: it never collects or charges, and always returns one finished demo job holding a real saved answer from each open platform, in the live response format.
-`ac_DEMO-public-samples-no-charge` 是公开演示 Key：不采集、不收费，不管提交什么都返回同一个已完成的演示任务，里面是每个开放端一条真实采集的样例，格式和正式接口一样。
+`ac_DEMO-public-samples-no-charge` is a public demo key: no sign-up, no charge, nothing is collected. Whatever you submit, it returns the same finished demo job holding one real saved answer per open platform, in the live response format.
+`ac_DEMO-public-samples-no-charge` 是公开演示 Key：不用注册、不收费、不采集。不管提交什么，都返回同一个已完成的演示任务，里面是每个开放平台一条真实采集的回答，格式和正式接口一样。
 
 ```python
+import json
 from askcrawl import AskCrawl
+
 client = AskCrawl(api_key="ac_DEMO-public-samples-no-charge")
-job = client.ask(["best crm for small business"], ["chatgpt.web", "deepseek.app", "doubao.app"], max_price="0.05")
+job = client.ask(["Which running shoes are best for flat feet?"], ["chatgpt.web"], max_price="0.05")
+
 for answer in client.answers(job["id"]):
-    print(answer["engine"], answer["prompt"], [c["domain"] for c in answer["citations"] or []][:3])
+    if answer["engine"] != "chatgpt.web":
+        continue  # the demo job holds one answer per platform
+    print(json.dumps({
+        "engine": answer["engine"],
+        "prompt": answer["prompt"],
+        "answer": answer["text"][:120] + "…",
+        "sources": [{"url": c["url"], "title": c["title"], "cited": c["cited"]} for c in answer["citations"][:2]],
+        "search_queries": answer["search_queries"],
+        "captured_at": answer["evidence"]["captured_at"],
+    }, indent=2, ensure_ascii=False))
 ```
 
-Real output (first lines, run on 2026-12-06):
-真实输出（节选，2026-12-06 运行）：
-
-```text
-chatgpt.web Which running shoes are best for flat feet? ['runnersworld.com', 'runrepeat.com', 'fleetfeet.com']
-perplexity.web What is the best CRM software for small businesses? ['toolrankers.com', 'fitsmallbusiness.com', 'wise.com']
-google.ai_overview What is the best CRM software for small businesses? ['reddit.com', 'uschamber.com', 'zoho.com']
-deepseek.api 适合小户型的扫地机器人推荐哪款？ ['jd.zol.com.cn', 'jd.zol.com.cn', 'theverge.com']
-doubao.web 中小企业用什么CRM软件比较好？ ['iesdouyin.com', 'iesdouyin.com', 'iesdouyin.com']
-yuanbao.web 扁平足适合穿什么跑步鞋？ ['health.people.com.cn', 'bhca.org.cn', 'ctyeh.com']
-baidu.ai_search 适合小户型的扫地机器人推荐哪款？ ['zhuanlan.zhihu.com', 'baijiahao.baidu.com', 'bilibili.com']
-deepseek.app 敏感肌用什么防晒霜比较好？ ['ubeauty.com.hk', 'cloud.kepuchina.cn', 'zhuanlan.zhihu.com']
-```
-
-One answer from the same demo job (`client.answer("00000000-0000-4000-8000-0000000de31f")`), shortened: the text is cut, 2 of 13 sources are shown, and some fields (mostly `null` ones) are left out.
-同一演示任务里的一条回答，已删减：正文截短，13 个来源只列 2 个，省略了部分字段（大多是 `null`）。
+Real output (run on 2026-12-09):
+真实输出（2026-12-09 运行）：
 
 ```json
 {
-  "id": "00000000-0000-4000-8000-0000000de31f",
-  "engine": "deepseek.app",
-  "prompt": "敏感肌用什么防晒霜比较好？",
-  "sample": { "index": 1, "of": 1 },
-  "status": "answered",
-  "search_triggered": true,
-  "text": "敏感肌选防晒，核心原则是**优先选纯物理防晒**（成分主要为氧化锌、二氧化钛），并避开酒精、香精及刺激性防腐剂。…",
-  "citations": [
-    { "position": 1, "url": "https://ubeauty.com.hk/beauty/skincare/20106042#1", "domain": "ubeauty.com.hk", "site_name": "U Beauty 美容資訊網站", "cited": true },
-    { "position": 2, "url": "https://cloud.kepuchina.cn/h5/detail?id=7520575235934474240", "domain": "cloud.kepuchina.cn", "title": "图文详情——科普中国资源服务", "site_name": "科普中国", "cited": true }
+  "engine": "chatgpt.web",
+  "prompt": "Which running shoes are best for flat feet?",
+  "answer": "The best running shoes for flat feet are generally **stability running shoes with a wide, supportive base, comfortable c…",
+  "sources": [
+    {
+      "url": "https://www.runnersworld.com/gear/a25750345/running-shoes-flat-feet/",
+      "title": "The 9 Best Running Shoes for Flat Feet in 2026",
+      "cited": true
+    },
+    {
+      "url": "https://runrepeat.com/guides/best-flat-feet-running-shoes",
+      "title": "7 Best Running Shoes For Flat Feet in 2026",
+      "cited": true
+    }
   ],
-  "conditions": { "surface": "app", "thinking": false },
-  "channel": { "id": "sample", "tier": "basic", "fallback": false },
-  "evidence": { "raw": true, "html": false, "screenshot": false, "captured_at": "2026-11-29T14:40:37Z" }
+  "search_queries": [
+    "best running shoes for flat feet stability shoes guide 2026"
+  ],
+  "captured_at": "2026-11-29T08:11:11Z"
 }
 ```
 
-`cited: true` means the source was used in the answer; `false` means it was only found while searching. With a real key, `channel` names the collection line and `conditions` records surface, login state and region.
-`cited: true` 表示回答里用了这个来源，`false` 表示只在搜索时找到。用正式 Key 时，`channel` 写明走的哪条采集线路，`conditions` 记下端、登录态和地区。
+Change both `"chatgpt.web"` to `"doubao.web"` and the same code prints the Doubao web answer; its search queries were:
+把两处 `"chatgpt.web"` 换成 `"doubao.web"`，同一段代码打印豆包网页的回答，其中的检索词是：
+
+```json
+"search_queries": ["中小企业CRM软件推荐 2026", "中小企业CRM对比 便宜好用", "中小企业CRM软件怎么选", "国内主流CRM软件测评"]
+```
+
+In the API, the answer text is `text` (also `markdown`), the sources are `citations` and the searches are `search_queries`. `cited: true` means the source was used in the answer; `false` means it was only found while searching; `null` means the platform does not tell them apart. A field the platform does not provide is `null`, never guessed.
+接口里回答正文是 `text`（还有 `markdown`），来源是 `citations`，检索词是 `search_queries`。`cited: true` 表示回答里用了这个来源，`false` 表示只在搜索时找到，`null` 表示平台分不出来。平台没给的字段是 `null`，不猜。
+
+## How the data is collected / 数据怎么来的
+
+- AskCrawl asks your prompt on the surface you choose: the AI platform's website, its mobile app, or its official API (for example `deepseek.api`, `perplexity.api`, `claude.api`). It does this on its own service, together with its data collection partners, and records the answer as that surface returned it. Each surface has its own platform ID and is never merged with another.
+- You never hand over your own AI accounts, passwords or cookies. AskCrawl does not sell or rent accounts; your key only works with the AskCrawl API.
+- Answers are kept as returned: no model rewrites the text, and anything the platform did not give is `null`.
+- Every answer records how it was collected: platform and surface (web, app or official API), login state, requested and actual region, capture time (`evidence.captured_at`), which sample it is (`sample.index`) and the collection line used (`channel`). The raw response is kept as evidence.
+- A collection that fails is still recorded, as `failed`, is not charged, and is never filled in with data from elsewhere.
+- AskCrawl is operated by Aurevant LLC. It is not affiliated with or endorsed by the AI platforms it collects from.
+
+- 按你选的入口提问：AI 平台的网页、手机 App，或它的官方接口（如 `deepseek.api`、`perplexity.api`、`claude.api`）。这一步在 AskCrawl 服务端完成，部分由数据采集合作方执行，原样记下这个入口给出的回答。每个入口是单独的平台编号，不和别的合并。
+- 你不用交出自己的 AI 账号、密码或 Cookie。AskCrawl 不卖、不租账号；你的 Key 只能调用 AskCrawl API。
+- 回答原样保存，不用模型改写；平台没给的就是 `null`。
+- 每条回答都记着怎么采的：平台和入口（网页、App 或官方接口）、登录态、请求和实际地区、采集时间（`evidence.captured_at`）、第几次采样（`sample.index`）、走的哪条采集线路（`channel`）；原始返回留作证据。
+- 没采到的也记一条 `failed`，不收费，不拿别处的数据补。
+- AskCrawl 由 Aurevant LLC 运营，和被采集的各 AI 平台没有隶属关系，也不代表它们。
 
 ## Supported platforms / 支持的 AI 平台
 
