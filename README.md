@@ -132,7 +132,7 @@ In the API, the answer text is `text` (also `markdown`), the sources are `citati
 | `ernie.app` | ERNIE (Wenxin) App | 文心 App |
 | `xiaohongshu.diandian_app` | Xiaohongshu Diandian App | 小红书点点（App） |
 
-Paused or not yet open (not listed): Grok, Weibo AI Search (微博智搜), Zhihu Zhida (知乎直答), WeChat AI Search (微信搜一搜 AI). Live status, prices and regions / 实时状态、价格和地区：[askcrawl.com/engines](https://www.askcrawl.com/engines/) · [中文](https://www.askcrawl.com/zh/engines/), or `client.catalog()`.
+Live status, prices and regions / 实时状态、价格和地区：[askcrawl.com/engines](https://www.askcrawl.com/engines/) · [中文](https://www.askcrawl.com/zh/engines/), or `client.catalog()`.
 
 ## Docs and pricing / 文档和价格
 

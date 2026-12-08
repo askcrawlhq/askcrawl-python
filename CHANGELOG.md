@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.5 (2026-12-09)
+
+- README: the list of paused platforms is gone; live status stays on askcrawl.com/engines and in `catalog()`. No code changes; the User-Agent now reports 0.2.5.
+
 ## 0.2.4 (2026-12-09)
 
 - README and package description rewritten so it is clear what this is: the official client for the hosted AskCrawl API, which returns AI answers, sources and search queries as JSON. The package calls the remote API and does not scrape anything itself.

@@ -16,4 +16,4 @@ Docs: https://www.askcrawl.com/docs/
 from .client import AskCrawl, AskCrawlError, WebhookError, verify_webhook
 
 __all__ = ["AskCrawl", "AskCrawlError", "WebhookError", "verify_webhook"]
-__version__ = "0.2.4"
+__version__ = "0.2.5"
