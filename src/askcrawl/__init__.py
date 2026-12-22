@@ -1,19 +1,14 @@
-"""Python client for AskCrawl, the AI answer data API.
+"""Python client for AskCrawl: real answers from AI platforms, with their sources, through a hosted API.
 
     from askcrawl import AskCrawl
-
-    client = AskCrawl()  # reads ASKCRAWL_API_KEY
-    quote = client.quote(["best crm for small business"], ["chatgpt.web", "perplexity.web"], samples=3)
-    job = client.ask(["best crm for small business"], ["chatgpt.web", "perplexity.web"], samples=3,
-                     max_price=quote["max_charge"])
-    job = client.wait(job["id"])
-    for answer in client.answers(job["id"]):
-        print(answer["engine"], answer["status"], answer["text"])
+    run = AskCrawl().ask_many(["best crm for small business"], ["chatgpt.web"], max_price="0.05", idempotency_key="crm-run-1")
+    for answer in run:
+        print(answer["engine"], answer["text"])
 
 Docs: https://www.askcrawl.com/docs/
 """
 
-from .client import AskCrawl, AskCrawlError, WebhookError, verify_webhook
+from .client import DEMO_KEY, AskCrawl, AskCrawlError, WebhookError, __version__, verify_webhook
+from .run import Run
 
-__all__ = ["AskCrawl", "AskCrawlError", "WebhookError", "verify_webhook"]
-__version__ = "0.2.5"
+__all__ = ["DEMO_KEY", "AskCrawl", "AskCrawlError", "Run", "WebhookError", "verify_webhook"]

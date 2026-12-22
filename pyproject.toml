@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "askcrawl"
-version = "0.2.5"
+version = "0.4.0"
 description = "Official Python client for the hosted AskCrawl API: get ChatGPT, Perplexity, Google AI Overview, Doubao (豆包) and DeepSeek answers with sources and search queries as JSON. Calls the remote API; the package itself does not scrape. AskCrawl 官方客户端：调用远程 AskCrawl API，拿到 ChatGPT、Perplexity、Google AI 概览、豆包、DeepSeek 等的网页回答、引用来源和检索词（JSON）。"
 readme = "README.md"
 requires-python = ">=3.9"
@@ -28,6 +28,9 @@ classifiers = [
   "Typing :: Typed",
 ]
 
+[project.scripts]
+askcrawl = "askcrawl.cli:main"
+
 [project.urls]
 Homepage = "https://www.askcrawl.com"
 Documentation = "https://www.askcrawl.com/docs/"
@@ -41,3 +44,8 @@ where = ["src"]
 
 [tool.setuptools.package-data]
 askcrawl = ["py.typed"]
+
+[tool.mypy]
+strict = true
+# Replies are JSON: what a method returns is stated by its signature.
+warn_return_any = false

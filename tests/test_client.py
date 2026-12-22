@@ -35,6 +35,8 @@ class Handler(BaseHTTPRequestHandler):
 
     do_GET = _reply
     do_POST = _reply
+    do_PATCH = _reply
+    do_DELETE = _reply
 
 
 class ClientTest(unittest.TestCase):
@@ -74,6 +76,17 @@ class ClientTest(unittest.TestCase):
         self.assertEqual([a["id"] for a in self.client.answers("j1")], ["a1", "a2"])
         self.assertIn("cursor=c2", SEEN[1]["path"])
         self.assertNotIn("cursor", SEEN[0]["path"])
+
+    def test_check_citations_reads_every_page(self):
+        def page(answers, matches, cursor):
+            return (200, {"code": "ok", "data": {"item": {"rows": [{"status": "used"}], "total_matches": 3, "answers": [{"answer_id": a} for a in answers], "matches": matches}}, "page": {"next_cursor": cursor}})
+        SCRIPT["POST /v1/reports/citations"] = [page(["a1", "a2"], [1, 2], "c2"), page(["a2"], [3], None)]
+        report = self.client.check_citations("j1", "https://x.com/a")
+        self.assertEqual(([a["answer_id"] for a in report["answers"]], report["matches"], len(report["rows"])), (["a1", "a2"], [1, 2, 3], 1))
+        self.assertEqual((SEEN[0]["body"], SEEN[1]["body"]["cursor"]), ({"job_ids": ["j1"], "urls": ["https://x.com/a"], "limit": 1000}, "c2"))
+        SCRIPT["POST /v1/reports/citations"] = [page([], [], None)]
+        self.client.check_citations(["j1"], [{"title": "A title"}, {"url": "https://x.com/a", "title": "B"}])
+        self.assertEqual(SEEN[2]["body"]["urls"], [{"title": "A title"}, {"url": "https://x.com/a", "title": "B"}])
 
     def test_error_is_raised_with_details(self):
         SCRIPT["POST /v1/answers/quote"] = [(400, {"code": "invalid_params", "message": "bad", "charged": False, "docs_url": "https://x"})]
@@ -129,6 +142,24 @@ class ClientTest(unittest.TestCase):
         self.assertIn("query=best+crm", SEEN[0]["path"])
         self.assertEqual(SEEN[0]["headers"]["X-Max-Price"], "0.01")
 
+
+    def test_monitors(self):
+        SCRIPT["POST /v1/monitors"] = [(200, {"code": "ok", "data": {"item": {"id": "m1"}}})]
+        SCRIPT["GET /v1/monitors"] = [(200, {"code": "ok", "data": {"items": [{"id": "m2"}]}, "page": {"next_cursor": "c1"}}), (200, {"code": "ok", "data": {"items": [{"id": "m1"}]}, "page": {"next_cursor": None}})]
+        SCRIPT["PATCH /v1/monitors/m1"] = [(200, {"code": "ok", "data": {"item": {"id": "m1", "state": "paused"}}})]
+        SCRIPT["DELETE /v1/monitors/m1"] = [(200, {"code": "ok", "data": {"item": {"id": "m1", "state": "deleted"}}})]
+        SCRIPT["POST /v1/monitors/m1/run"] = [(202, {"code": "ok", "data": {"item": {"id": "r1"}}})]
+        made = self.client.create_monitor({"name": "n", "prompts": ["q"], "engines": ["deepseek.api"], "brands": [{"brand": "Acme"}], "max_charge_per_month": "1"})
+        self.assertEqual(made["id"], "m1")
+        self.assertEqual(SEEN[0]["body"]["max_charge_per_month"], "1")
+        self.assertEqual([m["id"] for m in self.client.monitors()], ["m2", "m1"])
+        self.assertIn("cursor=c1", SEEN[2]["path"])
+        self.assertEqual(self.client.update_monitor("m1", {"state": "paused"})["state"], "paused")
+        self.assertEqual(SEEN[3]["body"], {"state": "paused"})
+        self.assertEqual(self.client.delete_monitor("m1")["state"], "deleted")
+        self.assertEqual(SEEN[4]["method"], "DELETE")
+        self.client.run_monitor("m1", idempotency_key="k1")
+        self.assertEqual(SEEN[5]["headers"]["Idempotency-Key"], "k1")
 
     def test_ask_sends_webhook_url_and_wait(self):
         SCRIPT["POST /v1/answers"] = [(202, {"code": "ok", "data": {"item": {"id": "j1"}}})]

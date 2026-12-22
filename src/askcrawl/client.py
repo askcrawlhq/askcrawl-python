@@ -13,10 +13,16 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import uuid
-from typing import Any, Callable, Dict, Iterable, Iterator, List, Mapping, Optional, Union
+from decimal import Decimal
+from typing import Any, Callable, Dict, Iterable, Iterator, List, Mapping, Optional, Sequence, Union
 
+from .run import Run
+from .types import Answer, Brand, Job, Money, Prompt, Quote, RetryQuote
+
+__version__ = "0.4.0"
 DEFAULT_BASE_URL = "https://api.askcrawl.com"
-Money = Union[str, int, float]
+DEMO_KEY = "ac_DEMO-public-samples-no-charge"
+"""The public demo key. It returns saved sample answers in the live format: nothing is collected or charged."""
 
 
 class AskCrawlError(Exception):
@@ -42,8 +48,8 @@ class AskCrawlError(Exception):
 class AskCrawl:
     """A client for https://api.askcrawl.com.
 
-    Only ``ask`` and data endpoint ``call`` s spend money. Both send a price ceiling and an idempotency key,
-    so a retry never runs or charges twice.
+    ``ask_many`` is the shortest way to a finished result. Methods that spend money (``ask``, ``ask_many``, ``retry``,
+    ``search_sites``, ``call`` and ``run_monitor``) send an idempotency key, so a retry never runs or charges twice.
     """
 
     def __init__(
@@ -84,7 +90,7 @@ class AskCrawl:
         url = self.base_url + path
         if query:
             url += "?" + urllib.parse.urlencode({k: _text(v) for k, v in query.items() if v is not None})
-        sent = {"Authorization": f"Bearer {self.api_key}", "Accept": "application/json", "User-Agent": "askcrawl-python/0.2.5"}
+        sent = {"Authorization": f"Bearer {self.api_key}", "Accept": "application/json", "User-Agent": f"askcrawl-python/{__version__}"}
         if self.source:
             sent["X-Source"] = self.source
         if body is not None:
@@ -117,19 +123,19 @@ class AskCrawl:
                     raise
                 time.sleep(2 ** attempt)
 
-    def _item(self, method: str, path: str, **kwargs: Any) -> Dict[str, Any]:
+    def _item(self, method: str, path: str, **kwargs: Any) -> Any:
         return self.request(method, path, **kwargs)["data"]["item"]
 
     # ---- AI answers ------------------------------------------------------------------------------------------
 
-    def quote(self, prompts: List[str], engines: List[str], samples: int = 1, **options: Any) -> Dict[str, Any]:
+    def quote(self, prompts: Sequence[Union[str, Prompt]], engines: Sequence[str], samples: int = 1, **options: Any) -> Quote:
         """The maximum cost of a job. Free: creates nothing and holds nothing."""
-        return self._item("POST", "/v1/answers/quote", body={"prompts": prompts, "engines": engines, "samples": samples, **options}, safe=True)
+        return self._item("POST", "/v1/answers/quote", body={"prompts": _list(prompts), "engines": _list(engines), "samples": samples, **options}, safe=True)
 
     def ask(
         self,
-        prompts: List[str],
-        engines: List[str],
+        prompts: Sequence[Union[str, Prompt]],
+        engines: Sequence[str],
         samples: int = 1,
         *,
         max_price: Money,
@@ -137,18 +143,18 @@ class AskCrawl:
         webhook_url: Optional[str] = None,
         wait: Optional[int] = None,
         **options: Any,
-    ) -> Dict[str, Any]:
+    ) -> Job:
         """Submit a collection job (charged). Returns the job at once, before any answer is collected.
 
         ``max_price`` is required: if the job could cost more, nothing is submitted or charged.
-        Pass your own ``idempotency_key`` to make retries across restarts safe. A submitted job cannot be cancelled.
+        Pass your own ``idempotency_key`` to make retries across restarts safe. Only queued answers with no send attempt can be cancelled. Cancellation releases the hold.
         ``webhook_url``: a public https URL that gets a signed ``job.completed`` event when the job ends (check it with
         ``verify_webhook``). ``wait``: up to 50 seconds to hold the reply until the job ends; if it ends in time the
         returned job is finished, otherwise check it later as usual.
         Other options (``country``, ``region``, ``tier``, ``prompt_set``, ``tags`` …) go straight into the request body.
         """
         headers = {"Idempotency-Key": idempotency_key or f"askcrawl-python-{uuid.uuid4()}", "X-Max-Price": _text(max_price)}
-        body: Dict[str, Any] = {"prompts": prompts, "engines": engines, "samples": samples, **options}
+        body: Dict[str, Any] = {"prompts": _list(prompts), "engines": _list(engines), "samples": samples, **options}
         if webhook_url is not None:
             body["webhook_url"] = webhook_url
         timeout = None
@@ -157,7 +163,64 @@ class AskCrawl:
             timeout = max(self.timeout, wait + 15)
         return self._item("POST", "/v1/answers", body=body, headers=headers, timeout=timeout)
 
-    def job(self, job_id: str) -> Dict[str, Any]:
+    def ask_many(
+        self,
+        prompts: Sequence[Union[str, Prompt]],
+        engines: Sequence[str],
+        samples: int = 1,
+        *,
+        max_price: Money,
+        idempotency_key: Optional[str] = None,
+        retry_failed: int = 1,
+        timeout: Optional[float] = None,
+        on_progress: Optional[Callable[[Job], None]] = None,
+        **options: Any,
+    ) -> Run:
+        """Ask every prompt on every engine, wait for the answers and return them all (charged per answer).
+
+        Submits one job (up to 100 prompts and 500 answers), waits, and collects answers that failed again, at most
+        ``retry_failed`` times. The whole run, retries included, never costs more than ``max_price``.
+
+        Give your own ``idempotency_key``. If the script stops halfway, run it again with the same key: you get the same
+        job back and pay nothing twice. For a fresh set of answers, change the key.
+
+        ``timeout`` (seconds) raises ``TimeoutError``; the job keeps running and the same key picks it up later.
+        ``on_progress`` is called with the job each time it is checked. Other options are those of ``ask``.
+        """
+        started = time.monotonic()
+
+        def finish(job: Job) -> Job:
+            if job["counts"]["pending"] == 0:
+                return job
+            left = None if timeout is None else max(0.0, timeout - (time.monotonic() - started))
+            return self.wait(job["id"], timeout=left, on_progress=on_progress)
+
+        # Holding the reply for up to 50 seconds saves a check when the engines are fast.
+        first = self.ask(prompts, engines, samples, max_price=max_price, idempotency_key=idempotency_key, **{"wait": 50, **options})
+        jobs = [finish(first)]
+        demo = self.api_key == DEMO_KEY
+        error: Optional[AskCrawlError] = None
+        # A rerun finds the retries an earlier run already made, so it never starts more than retry_failed in all.
+        for job_id in jobs[0].get("retry_job_ids") or []:
+            jobs.append(finish(self.job(job_id)))
+        while not demo and len(jobs) <= retry_failed and jobs[-1]["counts"]["failed"] > 0:
+            try:
+                quote = self.quote_retry(jobs[0]["id"])
+                if not quote["quote_id"]:
+                    break
+                spent = sum((Decimal(job["charged"]) for job in jobs), Decimal(0))
+                jobs.append(finish(self.retry(jobs[0]["id"], quote["quote_id"], max_price=str(Decimal(str(max_price)) - spent))))
+            except AskCrawlError as refused:
+                error = refused
+                break
+        found = list(self.answers(jobs[0]["id"], include_retries=len(jobs) > 1))
+        if demo:
+            # The demo job holds one sample per platform: keep the platforms that were asked for.
+            wanted = _list(engines)
+            found = [each for each in found if each["engine"] in wanted]
+        return Run(self, jobs, found, error, demo)
+
+    def job(self, job_id: str) -> Job:
         """A job's status, counts, held and charged amounts."""
         return self._item("GET", f"/v1/jobs/{_seg(job_id)}")
 
@@ -166,8 +229,8 @@ class AskCrawl:
         job_id: str,
         *,
         timeout: Optional[float] = None,
-        on_progress: Optional[Callable[[Dict[str, Any]], None]] = None,
-    ) -> Dict[str, Any]:
+        on_progress: Optional[Callable[[Job], None]] = None,
+    ) -> Job:
         """Check the job until no answer is pending, waiting ``retry_after_seconds`` between checks."""
         started = time.monotonic()
         while True:
@@ -181,17 +244,45 @@ class AskCrawl:
                 raise TimeoutError(f"job {job_id} still has {job['counts']['pending']} pending answers")
             time.sleep(pause)
 
-    def answers(self, job_id: str) -> Iterator[Dict[str, Any]]:
-        """Every answer of a job, following the pages. Finished answers can be read while the job is running."""
-        return self._pages("/v1/answers", {"job_id": job_id})
+    def answers(self, job_id: str, *, include_retries: bool = False) -> Iterator[Answer]:
+        """Every answer of a job, following the pages. Finished answers can be read while the job is running.
 
-    def answer(self, answer_id: str) -> Dict[str, Any]:
+        ``include_retries``: put answers collected by ``retry`` in the places of the ones that failed.
+        """
+        return self._pages("/v1/answers", {"job_id": job_id, "limit": 100, **({"include_retries": True} if include_retries else {})})
+
+    def answer(self, answer_id: str) -> Answer:
         """One full answer with its sources and capture conditions."""
         return self._item("GET", f"/v1/answers/{_seg(answer_id)}")
 
     def evidence(self, answer_id: str) -> Dict[str, Any]:
         """Download links for an answer's evidence. They expire after a short time; ask again for fresh ones."""
         return self._item("GET", f"/v1/answers/{_seg(answer_id)}/evidence")
+
+    def jobs(self, **filters: Any) -> Iterator[Job]:
+        """Your jobs, newest first. Filters: ``status``, ``from`` and ``to`` (ISO times), ``tag``, ``end_user``, ``keyword``.
+
+        ``from`` is a Python keyword: pass it as ``jobs(**{"from": "2026-12-01T00:00:00Z"})``.
+        """
+        return self._pages("/v1/jobs", filters)
+
+    def cancel(self, job_id: str) -> Dict[str, Any]:
+        """Cancel answers that are still queued. Answers already sent finish and are charged. Safe to repeat."""
+        return self._item("POST", f"/v1/jobs/{_seg(job_id)}/cancel", safe=True)
+
+    def quote_retry(self, job_id: str) -> RetryQuote:
+        """Which answers of a job failed and the most it would cost to collect only those. Free, valid for 15 minutes."""
+        return self._item("POST", f"/v1/jobs/{_seg(job_id)}/retry/quote", safe=True)
+
+    def retry(self, job_id: str, quote_id: str, *, max_price: Optional[Money] = None) -> Job:
+        """Collect the failed answers in a retry quote (charged). A quote starts at most one job, however often you send it.
+
+        Read the result with ``answers(job_id, include_retries=True)`` and the original job ID.
+        """
+        headers = {"Idempotency-Key": f"askcrawl-retry-{quote_id}"}
+        if max_price is not None:
+            headers["X-Max-Price"] = _text(max_price)
+        return self._item("POST", f"/v1/jobs/{_seg(job_id)}/retry", body={"quote_id": quote_id}, headers=headers)
 
     # ---- reports (free) ------------------------------------------------------------------------------------
 
@@ -216,6 +307,58 @@ class AskCrawl:
         """Compare an earlier batch of jobs (``a``) with a later one (``b``). Pass ``brand`` and/or ``domains``."""
         return self._item("POST", "/v1/reports/compare", body={"a": {"job_ids": list(a)}, "b": {"job_ids": list(b)}, **options}, safe=True)
 
+    def judgments(self, job_id: str, answer_ids: Sequence[str], brands: Sequence[Union[str, Brand]], *, judge: bool = True) -> Dict[str, Any]:
+        """Whether up to 20 answers mention, cite and recommend each brand, with the exact sentence.
+
+        Recommendation and tone are judged by a model. ``judge=False`` uses fixed rules only and leaves them out.
+        """
+        body = {"job_id": job_id, "answer_ids": list(answer_ids), "brands": [{"brand": each} if isinstance(each, str) else each for each in _list(brands)], "judge": judge}
+        return self._item("POST", "/v1/reports/judgments", body=body, safe=True)
+
+    def recommendations(self, job_id: str, answer_ids: Optional[Sequence[str]] = None) -> Dict[str, Any]:
+        """The names answers recommend. Pass up to 20 ``answer_ids`` to extract them; leave it out to read what was extracted."""
+        return self._item("POST", "/v1/reports/recommendations", body={"job_id": job_id, **({} if answer_ids is None else {"answer_ids": list(answer_ids)})}, safe=True)
+
+    def check_citations(self, job_ids: Sequence[str], urls: Sequence[Union[str, Dict[str, str]]]) -> Dict[str, Any]:
+        """Whether collected answers used, only found, or never listed each of up to 200 articles. Every page is read for you.
+
+        Each item is a URL, or a dict with ``url``, ``title`` or both. Give the title of WeChat articles: AI often cites
+        them by temporary links that no URL can match. A match's ``matched_by`` says whether the URL or the title matched.
+        """
+        body: Dict[str, Any] = {"job_ids": _list(job_ids), "urls": _list(urls), "limit": 1000}
+        report: Dict[str, Any] = {}
+        while True:
+            page = self.request("POST", "/v1/reports/citations", body=body, safe=True)
+            item, cursor = page["data"]["item"], (page.get("page") or {}).get("next_cursor")
+            known = {each["answer_id"] for each in report.get("answers", [])}
+            report = {**item, "answers": report.get("answers", []) + [each for each in item["answers"] if each["answer_id"] not in known], "matches": report.get("matches", []) + item["matches"]}
+            if not cursor:
+                return report
+            body["cursor"] = cursor
+
+    def suggest_questions(self, brand: str, category: str, *, language: str = "en", competitors: Optional[Sequence[str]] = None) -> List[str]:
+        """Ten questions buyers of a category would ask, without your brand or competitors in them. ``language``: ``en`` or ``zh``."""
+        body = {"brand": brand, "category": category, "language": language, **({} if competitors is None else {"competitors": list(competitors)})}
+        return self._item("POST", "/v1/questions/suggest", body=body, safe=True)["questions"]
+
+    # ---- search several sites ---------------------------------------------------------------------------------
+
+    def quote_sites(self, queries: Sequence[Union[str, Prompt]], platforms: Sequence[str]) -> Dict[str, Any]:
+        """The most a multi-site search can cost, and whether each site is available. Free."""
+        return self._item("POST", "/v1/sites/search/quote", body={"queries": _list(queries), "platforms": _list(platforms)}, safe=True)
+
+    def search_sites(self, queries: Sequence[Union[str, Prompt]], platforms: Sequence[str], *, max_price: Money, idempotency_key: Optional[str] = None) -> Dict[str, Any]:
+        """Search several sites for several queries at once (charged per query and site). The results are posts, not AI answers.
+
+        If ``status`` is ``pending``, read the rest later with ``site_search(batch_id)``: do not submit again.
+        """
+        headers = {"Idempotency-Key": idempotency_key or f"askcrawl-python-{uuid.uuid4()}", "X-Max-Price": _text(max_price)}
+        return self._item("POST", "/v1/sites/search", body={"queries": _list(queries), "platforms": _list(platforms)}, headers=headers, timeout=max(self.timeout, 65))
+
+    def site_search(self, batch_id: str) -> Dict[str, Any]:
+        """Read a multi-site search again, free, within 24 hours."""
+        return self._item("GET", f"/v1/sites/search/{_seg(batch_id)}")
+
     # ---- data endpoints --------------------------------------------------------------------------------------
 
     def call(
@@ -227,10 +370,10 @@ class AskCrawl:
         idempotency_key: Optional[str] = None,
         method: str = "GET",
     ) -> Dict[str, Any]:
-        """Call one data endpoint, e.g. ``client.call("/v1/serp/google/search", {"query": "best crm"})``.
+        """Call one data endpoint. For retries across restarts, pass a saved ``idempotency_key``.
 
-        Charged only when data is returned. Returns the whole response: ``data["item"]``, ``warnings`` and ``meta``
-        (what was charged). The endpoints, their methods and prices are in ``catalog()``.
+        Failed calls are free; some endpoints also charge when nothing is found, see their price in ``catalog()``.
+        Returns the whole response: ``data["item"]``, ``warnings`` and ``meta`` (what was charged). The endpoints, their methods and prices are in ``catalog()``.
         """
         headers = {"Idempotency-Key": idempotency_key or f"askcrawl-python-{uuid.uuid4()}"}
         if max_price is not None:
@@ -238,6 +381,42 @@ class AskCrawl:
         if method.upper() == "GET":
             return self.request("GET", path, query=params, headers=headers)
         return self.request(method.upper(), path, body=params or {}, headers=headers)
+
+    # ---- monitors --------------------------------------------------------------------------------------------
+
+    def create_monitor(self, monitor: Dict[str, Any]) -> Dict[str, Any]:
+        """Create a monitor: the same request on a schedule (daily or weekly, at a UTC hour).
+
+        IT SPENDS MONEY ON ITS OWN: each run is an ordinary charged job. Pass ``max_charge_per_run`` and/or
+        ``max_charge_per_month`` (at least one); runs that would go over are skipped, and the monitor pauses itself
+        when the balance is too low. Quote first.
+        """
+        return self._item("POST", "/v1/monitors", body=monitor, safe=True)
+
+    def monitors(self, *, end_user: Optional[str] = None) -> Iterator[Dict[str, Any]]:
+        """Every monitor in the account, newest first, following the pages. ``end_user`` keeps one customer's; ``""`` keeps those with none."""
+        return self._pages("/v1/monitors", {} if end_user is None else {"end_user": end_user})
+
+    def monitor(self, monitor_id: str) -> Dict[str, Any]:
+        return self._item("GET", f"/v1/monitors/{_seg(monitor_id)}")
+
+    def update_monitor(self, monitor_id: str, changes: Dict[str, Any]) -> Dict[str, Any]:
+        """Change a monitor. ``{"state": "paused"}`` pauses it, ``{"state": "active"}`` resumes it."""
+        return self._item("PATCH", f"/v1/monitors/{_seg(monitor_id)}", body=changes, safe=True)
+
+    def delete_monitor(self, monitor_id: str) -> Dict[str, Any]:
+        """Delete a monitor. It never runs again; its runs and jobs stay readable."""
+        return self._item("DELETE", f"/v1/monitors/{_seg(monitor_id)}", safe=True)
+
+    def monitor_runs(self, monitor_id: str) -> Iterator[Dict[str, Any]]:
+        """A monitor's runs, newest first, each with its job, cost, summary and changes since the run before."""
+        return self._pages(f"/v1/monitors/{_seg(monitor_id)}/runs", {})
+
+    def run_monitor(self, monitor_id: str, *, idempotency_key: Optional[str] = None, revision: Optional[int] = None) -> Dict[str, Any]:
+        """Run a monitor now (charged, within its limits). Pass your own ``idempotency_key`` to make retries
+        safe, and the ``revision`` you read to run nothing if the monitor has changed since."""
+        headers = {"Idempotency-Key": idempotency_key or f"askcrawl-python-{uuid.uuid4()}"}
+        return self._item("POST", f"/v1/monitors/{_seg(monitor_id)}/run", body=None if revision is None else {"revision": revision}, headers=headers)
 
     # ---- account and catalog ---------------------------------------------------------------------------------
 
@@ -249,7 +428,7 @@ class AskCrawl:
         """Every platform and data endpoint with its price, regions and limits."""
         return self.request("GET", "/v1/catalog")["data"]
 
-    def _pages(self, path: str, query: Dict[str, Any]) -> Iterator[Dict[str, Any]]:
+    def _pages(self, path: str, query: Dict[str, Any]) -> Iterator[Any]:
         cursor = None
         while True:
             page = self.request("GET", path, query={**query, "cursor": cursor})
@@ -306,6 +485,11 @@ def _webhook_key(secret: str) -> bytes:
     if len(key) != 32:
         raise ValueError("secret must be the whole whsec_… signing secret from the console")
     return key
+
+
+def _list(value: Any) -> List[Any]:
+    # One prompt, engine or URL can be given on its own.
+    return [value] if isinstance(value, (str, dict)) else list(value)
 
 
 def _text(value: Any) -> str:
