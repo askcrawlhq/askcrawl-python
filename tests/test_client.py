@@ -64,6 +64,16 @@ class ClientTest(unittest.TestCase):
         self.assertEqual(sent["headers"]["Authorization"], "Bearer ac_test")
         self.assertEqual(sent["body"], {"prompts": ["q"], "engines": ["chatgpt.web"], "samples": 2, "tags": ["t"]})
 
+    def test_key_with_line_break(self):
+        self.assertEqual(AskCrawl(api_key=" ac_FAKEfake\n").api_key, "ac_FAKEfake")
+        for bad in ("ac_FAKE\nfake", "ac_FAKE fake", "ac_FAKE\u200bfake"):
+            with self.assertRaises(ValueError) as caught:
+                AskCrawl(api_key=bad)
+            self.assertIn("The API key contains", str(caught.exception))
+            self.assertNotIn("FAKE", str(caught.exception))
+        with self.assertRaisesRegex(ValueError, "Pass api_key"):
+            AskCrawl(api_key=" \n")
+
     def test_ask_requires_max_price(self):
         with self.assertRaises(TypeError):
             self.client.ask(["q"], ["chatgpt.web"])  # type: ignore[call-arg]

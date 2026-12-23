@@ -40,7 +40,11 @@ def main(argv: Optional[List[str]] = None) -> int:
 
     key = os.environ.get("ASKCRAWL_API_KEY") or DEMO_KEY
     # ASKCRAWL_BASE_URL is for testing against another server.
-    client = AskCrawl(key, source="cli", base_url=os.environ.get("ASKCRAWL_BASE_URL") or DEFAULT_BASE_URL)
+    try:
+        client = AskCrawl(key, source="cli", base_url=os.environ.get("ASKCRAWL_BASE_URL") or DEFAULT_BASE_URL)
+    except ValueError as error:
+        _note(f"ASKCRAWL_API_KEY: {error}")
+        return 2
     request = [args.question, args.engine, args.samples]
     run_key = f"cli-{hashlib.sha256(json.dumps(request, ensure_ascii=False).encode()).hexdigest()[:16]}-run-{args.run}"
     try:

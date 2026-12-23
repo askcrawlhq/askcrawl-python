@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.2 (2026-12-23)
+
+- A key with a line break at the end, as when it is read from a file, now works. A key with a space or line break inside is refused with a clear message. Before, the error text contained the key itself, so it could end up in your logs: update if you log errors.
+
 ## 0.4.1 (2026-12-23)
 
 - README: a Chinese summary near the top, Chinese examples you can run without an account, and a link to [ai-visibility-tracker](https://github.com/askcrawlhq/ai-visibility-tracker).

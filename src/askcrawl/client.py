@@ -19,7 +19,7 @@ from typing import Any, Callable, Dict, Iterable, Iterator, List, Mapping, Optio
 from .run import Run
 from .types import Answer, Brand, Job, Money, Prompt, Quote, RetryQuote
 
-__version__ = "0.4.1"
+__version__ = "0.4.2"
 DEFAULT_BASE_URL = "https://api.askcrawl.com"
 DEMO_KEY = "ac_DEMO-public-samples-no-charge"
 """The public demo key. It returns saved sample answers in the live format: nothing is collected or charged."""
@@ -61,9 +61,12 @@ class AskCrawl:
         max_retries: int = 3,
         source: Optional[str] = None,
     ):
-        self.api_key = api_key or os.environ.get("ASKCRAWL_API_KEY")
+        self.api_key = (api_key or os.environ.get("ASKCRAWL_API_KEY") or "").strip()  # A key read from a file often ends in a line break.
         if not self.api_key:
             raise ValueError("Pass api_key or set ASKCRAWL_API_KEY. Create a key at https://www.askcrawl.com/console/keys/?utm_source=askcrawl-python")
+        # Checked here because the HTTP library would print the whole key in its own error.
+        if not re.fullmatch(r"[\x21-\x7e]+", self.api_key):
+            raise ValueError("The API key contains a space, a line break or another character that does not belong in it. Copy it again from https://www.askcrawl.com/console/keys/")
         self.base_url = base_url.rstrip("/")
         self.timeout = timeout
         self.max_retries = max_retries
