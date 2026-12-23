@@ -1,10 +1,26 @@
 # askcrawl
 
-AskCrawl is a hosted API for real AI answers. It asks your prompts on the real websites of ChatGPT, Gemini, Perplexity, Google AI Overviews and Google AI Mode, and on the websites and in the mobile apps of Doubao (豆包), DeepSeek, Yuanbao (元宝), Qwen (千问), Kimi and ERNIE (文心). You get back the full answer text and its sources as JSON, each source marked as used in the answer or only found where the platform shows the difference, plus the searches the AI ran and the product cards on the platforms that have them. You pay per answer, with no monthly fee, and credit does not expire. Answers that are not collected are free.
+AskCrawl is a hosted API for real AI answers. It asks your prompts on the real websites of ChatGPT, Gemini, Perplexity, Google AI Overviews and Google AI Mode, and on the websites and in the mobile apps of Doubao (豆包), DeepSeek, Yuanbao (元宝), Qwen (千问), Kimi and ERNIE (文心). You get back the full answer text and its sources as JSON, each source marked as used in the answer or only found where the platform shows the difference, plus the searches the AI ran and the product cards on the platforms that have them. You pay per answer, with no monthly fee, and credit does not expire. Answers that are not collected are free, and a free quote shows the most a run can cost before you submit it.
 
 <!-- prices:start -->
 **46 platforms, from $0.0013 per answer.** ChatGPT $0.0018, Google AI Overviews $0.0016, Gemini $0.00225, Perplexity $0.0032, Doubao website from $0.00625, Doubao, Yuanbao and Qwen apps $0.0191, DeepSeek API $0.0064, DeepSeek app $0.0221. New accounts get $0.20 of trial credit for answers that cost up to $0.03 each, add-ons included: enough for about 111 ChatGPT answers or 10 from the Doubao app. [All prices](#platforms-and-prices) · [中文说明](#中文说明)
 <!-- prices:end -->
+
+## 中文
+
+**用代码向豆包、DeepSeek、元宝、千问、Kimi、文心的网页和手机 App，以及 ChatGPT、Gemini、Perplexity、Google AI 概览提问，拿回真实回答原文和引用来源，平台有的还带 AI 搜过的词和商品卡（JSON）。**
+
+- **AskCrawl 采的是用户在网页和 App 里看到的回答，和官方模型 API 的回答不是一回事**（要官方接口的也有，单独标明）。同一时刻各问一遍，DeepSeek App 和官方接口引用的网址只重合 16%（App 自己问两次重合 24%，2026 年 12 月 10 日）。
+<!-- cost-zh:start -->
+- **国内国外 46 个入口，一个 AskCrawl Key，一种返回格式。** 除了上面这些，还有百度 AI 搜索、夸克搜索、抖音 AI 搜、小红书点点、微信搜一搜 AI、知乎直答。
+- **AskCrawl 按条付费，没有月费，没采到不收费。** 豆包网页每条约 ¥0.042 起，豆包 App、元宝 App、千问 App 约 ¥0.128，DeepSeek App 约 ¥0.148，ChatGPT 网页约 ¥0.012。新账户送 $0.20，约够 10 条豆包 App。提交前免费报价，可能超过你设的上限就不提交。
+- **服务商给多个客户定期采：** 20 个客户、每家 10 个问题，在豆包网页（未登录）、千问网页、百度 AI 搜索、DeepSeek 官方接口、元宝网页、Kimi 网页各问一次，共 1,200 条，约 $12.67（约 ¥85），一次提交，结果一张表。
+<!-- cost-zh:end -->
+- **不用自己登录一堆 AI 账号，也不用维护浏览器脚本。** 品牌有没有被提到、AI 推荐了谁、引用了哪些网页，直接算出来，可以每天或每周自动跑。
+
+[中文用法、全部价格和常见问题](#中文说明)
+
+## English
 
 `askcrawl` is the official Python client for this hosted service: no dependencies, Python 3.9+. `ask_many` asks many questions on many platforms in one call, waits, collects failed answers once more and tells you who the answers recommend, with the sentence.
 
@@ -36,7 +52,7 @@ It runs without an account: the demo key returns [saved real answers](https://ww
 
 ## Collect your own answers
 
-Create a key in the [console](https://www.askcrawl.com/console/keys/), then `export ASKCRAWL_API_KEY="your key"`.
+Create a key in the [console](https://www.askcrawl.com/console/keys/?utm_source=askcrawl-python), then `export ASKCRAWL_API_KEY="your key"`.
 
 ```python
 from askcrawl import AskCrawl
@@ -74,6 +90,8 @@ askcrawl ask "best crm for small business" --engine chatgpt.web --engine perplex
 ```
 
 It prints the answer, its sources and the cost. `--json` prints the full reply. Without a key it shows a saved sample and says so.
+
+Track a brand with one command: `npx ai-visibility-tracker demo` opens a finished report, and it can run every week on GitHub Actions. [ai-visibility-tracker](https://github.com/askcrawlhq/ai-visibility-tracker)
 
 ## How this differs from an official model API
 
@@ -235,7 +253,7 @@ def handle(headers, raw_body):  # raw_body: the bytes as received, before parsin
 
 AskCrawl 是托管的 AI 回答数据接口：在豆包、DeepSeek、元宝、千问、Kimi、文心的真实网页和手机 App，百度 AI 搜索、夸克、抖音 AI 搜、智谱、秘塔，以及 ChatGPT、Gemini、Perplexity、Google AI 概览的网页里提问，拿回回答原文和引用来源；平台分得清的，标出哪些来源用进了回答、哪些只是搜到。平台有的，还返回 AI 实际搜索的词和商品卡。按条付费，没有月费，余额不过期，没采到不收费。这是官方 Python 客户端，没有第三方依赖。
 
-适合做 AI 搜索（GEO）监测、品牌提及和竞品对比、引用来源分析。最上面那段代码不用注册就能跑：演示 Key 返回[每个平台一条存好的真实回答](https://www.askcrawl.com/zh/docs/quickstart/#demo)。
+适合做 AI 搜索（GEO）监测、品牌提及和竞品对比、引用来源分析。下面第一段代码不用注册就能跑：演示 Key 返回[每个平台一条存好的真实回答](https://www.askcrawl.com/zh/docs/quickstart/#demo)。
 
 <!-- trial-zh:start -->
 新账户送 $0.20 试用额度，用在单条（含截图、深度思考这些附加项）不超过 $0.03 的采集上，约够 111 条 ChatGPT 网页回答，或 10 条豆包 App。
@@ -243,9 +261,38 @@ AskCrawl 是托管的 AI 回答数据接口：在豆包、DeepSeek、元宝、�
 
 **和豆包、DeepSeek 这类官方接口的区别：** 官方接口给的是模型对一次调用的回答；AskCrawl 给的是用户在网页和 App 里看到的回答，连同来源，平台有的还带搜索词和商品卡，所有入口用一个 Key、一种格式。差多少看平台：2026 年 12 月 10 日同一时刻两边各问，Perplexity 网页引用的网址，33% 也出现在它的官方接口里，网页自己再问一次约 75% 会重复；DeepSeek App 和官方接口引用的网址重合 16%，App 自己问两次是 24%。[384 条数据可下载](https://www.askcrawl.com/zh/research/web-vs-api/)。
 
+### 装上就能试
+
+```bash
+pip install askcrawl
+```
+
+```python
+from askcrawl import AskCrawl, DEMO_KEY
+
+client = AskCrawl(api_key=DEMO_KEY)  # 演示 Key：不用注册，返回存好的真实回答
+run = client.ask_many("敏感肌用什么防晒霜比较好？", "deepseek.app", max_price="0.05", idempotency_key="python-demo-zh-1")
+answer = next(each for each in run if each["engine"] == "deepseek.app")
+print(answer["text"])                                         # 回答原文
+print([s["url"] for s in answer["citations"] if s["cited"]])  # 用进回答的网页
+```
+
 ### 采自己的问题
 
-在[控制台](https://www.askcrawl.com/zh/console/keys/)建 Key，再运行 `export ASKCRAWL_API_KEY="你的 Key"`。上面「Collect your own answers」那段就是完整用法：`ask_many` 自己提交、等待、把没采到的再补一次，返回全部回答。把平台编号换成 `doubao.app`、`deepseek.app`、`yuanbao.web` 就是问国内平台。
+在[控制台](https://www.askcrawl.com/zh/console/keys/?utm_source=askcrawl-python)建 Key，再运行 `export ASKCRAWL_API_KEY="你的 Key"`。
+
+```python
+from askcrawl import AskCrawl
+
+client = AskCrawl()
+run = client.ask_many(
+    ["适合小公司的 CRM 有哪些", "纷享销客和销售易哪个好"], ["doubao.app", "deepseek.app", "yuanbao.web"],
+    max_price="0.20", idempotency_key="crm-1",  # 想重新采，把 crm-1 改成 crm-2
+)
+run.to_csv("answers.csv")           # 每条回答一行，带来源和搜索词
+for each in run.recommendations():  # AI 推荐了谁，推荐了几次
+    print(each["name"], each["count"], each["engines"])
+```
 
 不写代码也可以：
 
@@ -254,6 +301,20 @@ askcrawl ask "适合小公司的 CRM 有哪些" --engine doubao.app --engine dee
 ```
 
 默认打印正文、来源和花费，`--json` 给完整返回，`--csv` 存成表格。没有 Key 时给存好的样例，并写明是样例。
+
+想直接要一份报告：`npx ai-visibility-tracker demo`，一条命令看到品牌在各家 AI 里被点名几次、输给了谁、AI 用了哪些网页，还能放到 GitHub Actions 每周自动跑。[ai-visibility-tracker](https://github.com/askcrawlhq/ai-visibility-tracker)
+
+### 豆包、元宝、千问没有开放网页版接口，数据从哪来？
+
+豆包这类平台的官方接口给的是模型对一次调用的回答，不是用户在网页和 App 里看到的那条。AskCrawl 直接在豆包、元宝、千问的网页和手机 App 里提问，把那条回答连同引用来源存下来。
+
+### 豆包 App、元宝 App、千问 App 回答里的商品卡能拿到吗？
+
+能。AskCrawl 的 `doubao.app`、`yuanbao.app`、`qwen.app` 返回回答里的商品卡，字段是 `products`：商品名、价格、店铺和链接，平台给了什么就有什么。
+
+### 一个接口能同时看 ChatGPT、Gemini 和豆包、DeepSeek 吗？
+
+能。AskCrawl 的所有入口用同一个 Key、同一种返回格式，把平台编号写在一起就行：`["chatgpt.web", "gemini.web", "doubao.app", "deepseek.app"]`。
 
 ### 平台和单价
 

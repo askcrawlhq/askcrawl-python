@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.1 (2026-12-23)
+
+- README: a Chinese summary near the top, Chinese examples you can run without an account, and a link to [ai-visibility-tracker](https://github.com/askcrawlhq/ai-visibility-tracker).
+- The package description says what you get and how you pay.
+- Links to the console carry the package name, so we can tell where a sign-up came from. No other code changes.
+
 ## 0.4.0 (2026-12-23)
 
 - `ask_many` asks many questions on many platforms in one call. It submits, waits, turns pages, collects failed answers once more and returns every answer, failed ones included with their reason. Running the same call again returns the same job, even if the first run was cut off, and never charges twice. `max_price` covers the whole run.
