@@ -230,5 +230,27 @@ class WebhookTest(unittest.TestCase):
                 verify_webhook(secret, signed(self.body), self.body)
 
 
+class RunMergeTest(unittest.TestCase):
+    def test_recommendations_merges_limited_across_multiple_jobs(self):
+        from askcrawl.run import Run
+
+        class StubClient:
+            def recommendations(self, job_id, answer_ids=None):
+                if answer_ids is not None:
+                    return {"summary": []}
+                by_job = {
+                    "j1": [{"name": "Acme", "variants": ["Acme"], "count": 2, "limited": 1, "engines": ["chatgpt.web"], "prompts": ["q1"], "answer_ids": ["a1", "a2"]}],
+                    "j2": [{"name": "acme", "variants": ["Acme Co"], "count": 3, "limited": 2, "engines": ["doubao.app"], "prompts": ["q2"], "answer_ids": ["a3"]}],
+                }
+                return {"summary": by_job[job_id]}
+
+        run = Run(StubClient(), [{"id": "j1"}, {"id": "j2"}], [{"id": "a1", "job_id": "j1", "status": "answered"}, {"id": "a3", "job_id": "j2", "status": "answered"}], None, False)
+        rows = run.recommendations()
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["count"], 5)
+        self.assertEqual(rows[0]["limited"], 3)
+        self.assertEqual(rows[0]["engines"], ["chatgpt.web", "doubao.app"])
+
+
 if __name__ == "__main__":
     unittest.main()

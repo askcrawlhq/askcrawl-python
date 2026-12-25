@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.4.3 (2026-12-25)
+
+- Fix `Run.recommendations()` dropping the `limited` count when merging summaries across multiple jobs (also fixes strict `mypy` typing on `RecommendedName`).
+- README and package metadata: document full-page screenshots (23 surfaces), conditional `screenshot_if_mentioned` (21 surfaces), platform share links (19 surfaces), 12-month SHA-256 evidence, 31-province / up to 241-country targeting, social search & cited post details, historical citation lookup, OpenAI-compatible and MCP endpoints, and production batch limits in the opening English and Chinese sections. The User-Agent reports `0.4.3`.
+
 ## 0.4.2 (2026-12-23)
 
 - A key with a line break at the end, as when it is read from a file, now works. A key with a space or line break inside is refused with a clear message. Before, the error text contained the key itself, so it could end up in your logs: update if you log errors.

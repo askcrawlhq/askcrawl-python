@@ -89,8 +89,9 @@ class Run:
             return found
         merged: Dict[str, RecommendedName] = {}
         for each in found:
-            same = merged.setdefault(each["name"].casefold(), {"name": each["name"], "variants": [], "count": 0, "engines": [], "prompts": [], "answer_ids": []})
+            same = merged.setdefault(each["name"].casefold(), {"name": each["name"], "variants": [], "count": 0, "limited": 0, "engines": [], "prompts": [], "answer_ids": []})
             same["count"] += each["count"]
+            same["limited"] += each.get("limited", 0)
             for field in ("variants", "engines", "prompts", "answer_ids"):
                 same[field] += [value for value in each[field] if value not in same[field]]
         return sorted(merged.values(), key=lambda each: -each["count"])

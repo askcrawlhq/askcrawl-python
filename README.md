@@ -1,22 +1,26 @@
 # askcrawl
 
-AskCrawl is a hosted API for real AI answers. It asks your prompts on the real websites of ChatGPT, Gemini, Perplexity, Google AI Overviews and Google AI Mode, and on the websites and in the mobile apps of Doubao (豆包), DeepSeek, Yuanbao (元宝), Qwen (千问), Kimi and ERNIE (文心). You get back the full answer text and its sources as JSON, each source marked as used in the answer or only found where the platform shows the difference, plus the searches the AI ran and the product cards on the platforms that have them. You pay per answer, with no monthly fee, and credit does not expire. Answers that are not collected are free, and a free quote shows the most a run can cost before you submit it.
+AskCrawl is a hosted API for real AI answers across 46 surfaces: the real websites of ChatGPT, Gemini, Perplexity, Google AI Overviews and Google AI Mode, plus the websites and mobile apps of Doubao (豆包), DeepSeek, Yuanbao (元宝), Qwen (千问), Kimi and ERNIE (文心). Every reply returns the full answer text and sources as JSON (`cited: true` vs `false` on 28 surfaces), plus the searches the AI ran (23 surfaces) and product cards (11 surfaces). **Verifiable evidence built in:** 23 surfaces support full-page screenshots (`screenshot=True`, 21 with conditional `screenshot_if_mentioned=True` billed only when a target brand appears), 19 surfaces include platform share links, and every answer stores its raw response and SHA-256 checksum for 12 months. Target 31 Chinese provinces (11 web surfaces, no extra fee) and 48–241 countries (ChatGPT 150, Perplexity/Copilot/Grok 241). The same key also unlocks 30 companion data endpoints—including search and cited post details (`/v1/posts/details/get`) across 8 Chinese social platforms plus Reddit and YouTube, and historical citation lookup (`/v1/questions/mentions/list`, from $0.30/100 rows)—alongside hosted OpenAI-compatible endpoints (`/v1/chat/completions`) and MCP (`https://api.askcrawl.com/mcp`, or `uvx askcrawl-mcp`). Up to 500 answers per job and 2,000 in flight, with signed webhooks, free pre-run quotes, `max_price` caps and no charge for failed captures.
 
 <!-- prices:start -->
 **46 platforms, from $0.0013 per answer.** ChatGPT $0.0018, Google AI Overviews $0.0016, Gemini $0.00225, Perplexity $0.0032, Doubao website from $0.00625, Doubao, Yuanbao and Qwen apps $0.0191, DeepSeek API $0.0064, DeepSeek app $0.0221. New accounts get $0.20 of trial credit for answers that cost up to $0.03 each, add-ons included: enough for about 111 ChatGPT answers or 10 from the Doubao app. [All prices](#platforms-and-prices) · [中文说明](#中文说明)
 <!-- prices:end -->
 
+[PyPI (`askcrawl`)](https://pypi.org/project/askcrawl/) · [MCP package (`askcrawl-mcp`)](https://pypi.org/project/askcrawl-mcp/) · [Node.js (`askcrawl`)](https://www.npmjs.com/package/askcrawl) · [Docs](https://www.askcrawl.com/docs/) · [Evidence & screenshots](https://www.askcrawl.com/docs/evidence/)
+
 ## 中文
 
-**用代码向豆包、DeepSeek、元宝、千问、Kimi、文心的网页和手机 App，以及 ChatGPT、Gemini、Perplexity、Google AI 概览提问，拿回真实回答原文和引用来源，平台有的还带 AI 搜过的词和商品卡（JSON）。**
+**用代码向豆包、DeepSeek、元宝、千问、Kimi、文心的网页和手机 App，以及 ChatGPT、Gemini、Perplexity、Google AI 概览等 46 个真实入口提问，拿回回答原文、引用来源（28 个入口区分用进回答与只搜到）、AI 搜过的词、商品卡、整屏截图和平台官方分享链接（JSON）。**
 
+- **整屏截图、官方分享链接与 12 个月留证：** 23 个入口支持整屏截图（21 个支持 `screenshot_if_mentioned` 仅在提及目标品牌时截图计费），19 个入口带平台官方分享链接；手机 App 真机提问（含豆包、DeepSeek、元宝、千问、Kimi、文心、微信搜一搜 AI、小红书点点），每条回答默认留存原始返回与 SHA-256 校验值 12 个月。
 - **AskCrawl 采的是用户在网页和 App 里看到的回答，和官方模型 API 的回答不是一回事**（要官方接口的也有，单独标明）。同一时刻各问一遍，DeepSeek App 和官方接口引用的网址只重合 16%（App 自己问两次重合 24%，2026 年 12 月 10 日）。
 <!-- cost-zh:start -->
 - **国内国外 46 个入口，一个 AskCrawl Key，一种返回格式。** 除了上面这些，还有百度 AI 搜索、夸克搜索、抖音 AI 搜、小红书点点、微信搜一搜 AI、知乎直答。
 - **AskCrawl 按条付费，没有月费，没采到不收费。** 豆包网页每条约 ¥0.042 起，豆包 App、元宝 App、千问 App 约 ¥0.128，DeepSeek App 约 ¥0.148，ChatGPT 网页约 ¥0.012。新账户送 $0.20，约够 10 条豆包 App。提交前免费报价，可能超过你设的上限就不提交。
 - **服务商给多个客户定期采：** 20 个客户、每家 10 个问题，在豆包网页（未登录）、千问网页、百度 AI 搜索、DeepSeek 官方接口、元宝网页、Kimi 网页各问一次，共 1,200 条，约 $12.67（约 ¥85），一次提交，结果一张表。
 <!-- cost-zh:end -->
-- **不用自己登录一堆 AI 账号，也不用维护浏览器脚本。** 品牌有没有被提到、AI 推荐了谁、引用了哪些网页，直接算出来，可以每天或每周自动跑。
+- **31 省与多国出口 + 社媒原文穿透 + 历史反查：** 11 个国内网页端支持 31 省指定出口（不加价），海外端支持 48–241 国（ChatGPT 150 国、Perplexity/Copilot 241 国）；同一个 Key 同步开放抖音、小红书、公众号、视频号、知乎、B 站、微博、快手及 Reddit/YouTube 搜索与被引原帖详情（`/v1/posts/details/get`），以及 ChatGPT / Google AI 概览历史引用反查（`/v1/questions/mentions/list`，$0.30/100 条）。
+- **面向生产批量任务，免维护浏览器脚本：** 单批最多 500 条、在途最多 2,000 条并发，带 Webhook 签名通知、幂等防重扣和只补失败项；同时提供服务端托管 OpenAI 兼容端点（`https://api.askcrawl.com/v1`）与远程 MCP（`https://api.askcrawl.com/mcp`，也可 `uvx askcrawl-mcp` 直连）。品牌有没有被提到、AI 推荐了谁、引用了哪些网页，直接算出来，可以每天或每周自动跑。
 
 [中文用法、全部价格和常见问题](#中文说明)
 
@@ -245,7 +249,7 @@ def handle(headers, raw_body):  # raw_body: the bytes as received, before parsin
 - You keep your AI accounts, passwords and cookies to yourself. AskCrawl needs only its own API key.
 - Every request gets a status: `answered`, `no_answer`, `refused` or `failed`. A failed capture is recorded as failed and never filled in with other data.
 
-[Docs](https://www.askcrawl.com/docs/) · [API reference](https://www.askcrawl.com/docs/api/) · [MCP server](https://www.askcrawl.com/docs/mcp/) · [Node.js](https://github.com/askcrawlhq/askcrawl-node) · [Examples](https://github.com/askcrawlhq/examples) · [Changelog](CHANGELOG.md) · support@askcrawl.com
+[PyPI](https://pypi.org/project/askcrawl/) · [MCP package](https://pypi.org/project/askcrawl-mcp/) · [Docs](https://www.askcrawl.com/docs/) · [API reference](https://www.askcrawl.com/docs/api/) · [MCP server](https://www.askcrawl.com/docs/mcp/) · [Node.js](https://www.npmjs.com/package/askcrawl) · [Examples](https://github.com/askcrawlhq/examples) · [Changelog](CHANGELOG.md) · support@askcrawl.com
 
 ---
 
