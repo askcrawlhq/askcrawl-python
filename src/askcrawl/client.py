@@ -19,7 +19,7 @@ from typing import Any, Callable, Dict, Iterable, Iterator, List, Mapping, Optio
 from .run import Run
 from .types import Answer, Brand, Job, Money, Prompt, Quote, RetryQuote
 
-__version__ = "0.4.3"
+__version__ = "0.4.4"
 DEFAULT_BASE_URL = "https://api.askcrawl.com"
 DEMO_KEY = "ac_DEMO-public-samples-no-charge"
 """The public demo key. It returns saved sample answers in the live format: nothing is collected or charged."""

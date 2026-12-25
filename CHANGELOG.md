@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.4 (2026-12-25)
+
+- README: point MCP CLI setup to the published npm package (`npx -y askcrawl-mcp`) and direct remote MCP (`https://api.askcrawl.com/mcp`). The User-Agent reports `0.4.4`.
+
 ## 0.4.3 (2026-12-25)
 
 - Fix `Run.recommendations()` dropping the `limited` count when merging summaries across multiple jobs (also fixes strict `mypy` typing on `RecommendedName`).

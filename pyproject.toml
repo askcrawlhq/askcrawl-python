@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "askcrawl"
-version = "0.4.3"
+version = "0.4.4"
 description = "Official Python client for AskCrawl (46 AI surfaces): real ChatGPT, Perplexity, Gemini, Google AI Overview, Doubao (豆包) and DeepSeek web & app answers with sources, searches, full-page screenshots, share links and 31-province / 241-country targeting. AskCrawl 官方客户端：豆包、DeepSeek、元宝、千问、ChatGPT 网页和 App 真实回答、引用来源、截图与官方分享链接（JSON），按条付费。"
 readme = "README.md"
 requires-python = ">=3.9"
