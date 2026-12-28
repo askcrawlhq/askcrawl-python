@@ -14,12 +14,13 @@ import urllib.parse
 import urllib.request
 import uuid
 from decimal import Decimal
-from typing import Any, Callable, Dict, Iterable, Iterator, List, Mapping, Optional, Sequence, Union
+from functools import wraps
+from typing import Any, Callable, Dict, Iterable, Iterator, List, Mapping, Optional, Sequence, TypeVar, Union, cast
 
 from .run import Run
 from .types import Answer, Brand, Job, Money, Prompt, Quote, RetryQuote
 
-__version__ = "0.4.5"
+__version__ = "0.4.6"
 DEFAULT_BASE_URL = "https://api.askcrawl.com"
 DEMO_KEY = "ac_DEMO-public-samples-no-charge"
 """The public demo key. It returns saved sample answers in the live format: nothing is collected or charged."""
@@ -43,6 +44,50 @@ class AskCrawlError(Exception):
         self.docs_url = payload.get("docs_url")
         self.payload = payload
         super().__init__(f"{self.code}: {self.message}" + (f" ({self.docs_url})" if self.docs_url else ""))
+
+
+_Method = TypeVar("_Method", bound=Callable[..., Any])
+
+
+def _price_required(method: _Method) -> _Method:
+    """Keep max_price required for type checkers and inspect.signature, but let the method explain omissions."""
+    @wraps(method)
+    def wrapped(*args: Any, **kwargs: Any) -> Any:
+        kwargs.setdefault("max_price", None)
+        return method(*args, **kwargs)
+
+    return cast(_Method, wrapped)
+
+
+def _missing_price(get_quote: Callable[[], Mapping[str, object]], method: str) -> TypeError:
+    prefix = "max_price is required. Nothing was submitted or held."
+    try:
+        quote = get_quote()
+        amount = quote.get("max_charge")
+        if quote.get("currency") == "USD" and isinstance(amount, str) and re.fullmatch(r"[0-9]{1,9}(?:\.[0-9]{1,6})?", amount):
+            return TypeError(f'{prefix} Free quote for this request: USD {amount} total. If you agree, add this argument.\nmax_price="{amount}"')
+        reason = "The response had no valid USD total."
+    except AskCrawlError as error:
+        # Only local text: the API message and other fields can contain request data.
+        if (error.status == 403 and error.code == "forbidden" and error.charged is False
+                and error.payload.get("reason") == "demo_key"):
+            reason = "The demo key does not support this quote. Use your own API key."
+        elif error.code == "engine_unavailable":
+            reason = "Choose an available engine."
+        elif error.code == "trial_not_available":
+            reason = "Choose an engine available on trial credit."
+        elif error.status in (401, 403):
+            reason = "Check your API key and permissions."
+        elif error.status == 400:
+            reason = "Check the request parameters and supported options."
+        elif error.status == 429:
+            reason = "Rate limit reached. Wait before trying again."
+        else:
+            reason = "The service could not provide a quote. Try again later."
+    except Exception:
+        reason = "Check your connection and request parameters."
+    inputs = "queries and platforms" if method == "quote_sites" else "prompts, engines, samples and options"
+    return TypeError(f"{prefix} Free quote failed. {reason} Call {method} with the original {inputs} before setting max_price.")
 
 
 class AskCrawl:
@@ -135,6 +180,7 @@ class AskCrawl:
         """The maximum cost of a job. Free: creates nothing and holds nothing."""
         return self._item("POST", "/v1/answers/quote", body={"prompts": _list(prompts), "engines": _list(engines), "samples": samples, **options}, safe=True)
 
+    @_price_required
     def ask(
         self,
         prompts: Sequence[Union[str, Prompt]],
@@ -156,6 +202,8 @@ class AskCrawl:
         returned job is finished, otherwise check it later as usual.
         Other options (``country``, ``region``, ``tier``, ``prompt_set``, ``tags`` …) go straight into the request body.
         """
+        if max_price is None:
+            raise _missing_price(lambda: self.quote(prompts, engines, samples, **options), "quote")
         headers = {"Idempotency-Key": idempotency_key or f"askcrawl-python-{uuid.uuid4()}", "X-Max-Price": _text(max_price)}
         body: Dict[str, Any] = {"prompts": _list(prompts), "engines": _list(engines), "samples": samples, **options}
         if webhook_url is not None:
@@ -166,6 +214,7 @@ class AskCrawl:
             timeout = max(self.timeout, wait + 15)
         return self._item("POST", "/v1/answers", body=body, headers=headers, timeout=timeout)
 
+    @_price_required
     def ask_many(
         self,
         prompts: Sequence[Union[str, Prompt]],
@@ -350,11 +399,14 @@ class AskCrawl:
         """The most a multi-site search can cost, and whether each site is available. Free."""
         return self._item("POST", "/v1/sites/search/quote", body={"queries": _list(queries), "platforms": _list(platforms)}, safe=True)
 
+    @_price_required
     def search_sites(self, queries: Sequence[Union[str, Prompt]], platforms: Sequence[str], *, max_price: Money, idempotency_key: Optional[str] = None) -> Dict[str, Any]:
         """Search several sites for several queries at once (charged per query and site). The results are posts, not AI answers.
 
         If ``status`` is ``pending``, read the rest later with ``site_search(batch_id)``: do not submit again.
         """
+        if max_price is None:
+            raise _missing_price(lambda: self.quote_sites(queries, platforms), "quote_sites")
         headers = {"Idempotency-Key": idempotency_key or f"askcrawl-python-{uuid.uuid4()}", "X-Max-Price": _text(max_price)}
         return self._item("POST", "/v1/sites/search", body={"queries": _list(queries), "platforms": _list(platforms)}, headers=headers, timeout=max(self.timeout, 65))
 

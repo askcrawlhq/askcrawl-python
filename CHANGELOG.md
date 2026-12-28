@@ -1,11 +1,14 @@
 # Changelog
 
-## 0.4.5 (unreleased)
+## 0.4.6 (unreleased)
 
 - 每单最多 100 题、500 条回答。20 个客户分 20 单，每单 60 条。元宝 App 提供官方分享长图，DeepSeek App 提供官方分享页截图。
-- Show the free Chinese sample, citation status and recommendation evidence before the platform tables.
+- `ask`、`ask_many` 和 `search_sites` 漏填 `max_price` 或传入 `None` 时，只免费报价并抛出 `TypeError`。不会下单或冻结余额。报价成功后，错误提示会列出总额和可直接复制的上限写法。报价失败时会提示如何重新报价。
+- README 先展示免费中文样例、引用状态和推荐依据，再列平台表。
 
-- Correct the examples. Each job accepts up to 100 prompts and 500 answers. Yuanbao App supplies an official share image and link. DeepSeek App supplies a screenshot of the official share page. Check the selected tier before requesting evidence.
+- The examples now reflect the limits of 100 prompts and 500 answers per job. Yuanbao App can provide an official share image and link. DeepSeek App can provide a screenshot of the official share page. Check the selected tier before requesting evidence.
+- If `max_price` is missing or `None`, `ask`, `ask_many` and `search_sites` request a free quote and raise `TypeError`. Nothing is submitted or held. The error shows the quoted total and a limit you can copy, or explains how to request a new quote if the quote failed.
+- The README shows the free Chinese sample, citation status and recommendation evidence before the platform tables.
 
 ## 0.4.4 (2026-12-25)
 

@@ -3,11 +3,13 @@
 import base64
 import hashlib
 import hmac
+import inspect
 import json
 import threading
 import time
 import unittest
 from http.server import BaseHTTPRequestHandler, HTTPServer
+from unittest.mock import patch
 
 from askcrawl import AskCrawl, AskCrawlError, WebhookError, verify_webhook
 
@@ -58,6 +60,7 @@ class ClientTest(unittest.TestCase):
         SCRIPT["POST /v1/answers"] = [(202, {"code": "ok", "data": {"item": {"id": "j1"}}})]
         job = self.client.ask(["q"], ["chatgpt.web"], samples=2, max_price="0.01", idempotency_key="k1", tags=["t"])
         self.assertEqual(job["id"], "j1")
+        self.assertEqual(len(SEEN), 1)
         sent = SEEN[0]
         self.assertEqual(sent["headers"]["Idempotency-Key"], "k1")
         self.assertEqual(sent["headers"]["X-Max-Price"], "0.01")
@@ -74,9 +77,97 @@ class ClientTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Pass api_key"):
             AskCrawl(api_key=" \n")
 
-    def test_ask_requires_max_price(self):
-        with self.assertRaises(TypeError):
-            self.client.ask(["q"], ["chatgpt.web"])  # type: ignore[call-arg]
+    def test_missing_price_only_quotes_the_requested_batch(self):
+        prompts = [{"text": "private question", "id": "one"}, "another"]
+        options = dict(tier="full", screenshot=True, tags=["t"], partial=False)
+        for submit in (self.client.ask, self.client.ask_many):
+            SEEN.clear()
+            SCRIPT["POST /v1/answers/quote"] = [(200, {"data": {"item": {"currency": "USD", "max_charge": "0.012340"}}})]
+            controls = {} if submit == self.client.ask else dict(retry_failed=3, timeout=5, on_progress=self.fail)
+            with self.assertRaises(TypeError) as caught:
+                submit(prompts, "chatgpt.web", 2, idempotency_key="k", wait=30, webhook_url="https://example.com/hook", **options, **controls)
+            self.assertEqual(str(caught.exception), 'max_price is required. Nothing was submitted or held. Free quote for this request: USD 0.012340 total. If you agree, add this argument.\nmax_price="0.012340"')
+            self.assert_only_quote("/v1/answers/quote", dict(prompts=prompts, engines=["chatgpt.web"], samples=2, **options))
+
+    def assert_only_quote(self, path, body):
+        self.assertEqual([(r["method"], r["path"], r["body"]) for r in SEEN], [("POST", path, body)])
+        self.assertNotIn("Idempotency-Key", SEEN[0]["headers"])
+        self.assertNotIn("X-Max-Price", SEEN[0]["headers"])
+
+    def test_missing_price_sites_and_none(self):
+        for kwargs in ({}, {"max_price": None}):
+            SEEN.clear()
+            SCRIPT["POST /v1/sites/search/quote"] = [(200, {"data": {"item": {"currency": "USD", "max_charge": "0.000001"}}})]
+            with self.assertRaisesRegex(TypeError, 'USD 0[.]000001 total.*\nmax_price="0[.]000001"$'):
+                self.client.search_sites("private query", ["douyin", "xiaohongshu"], idempotency_key="k", **kwargs)
+            self.assert_only_quote("/v1/sites/search/quote", {"queries": ["private query"], "platforms": ["douyin", "xiaohongshu"]})
+
+    def test_sites_demo_key_hint_only_for_the_exact_refusal(self):
+        payload = {"code": "forbidden", "reason": "demo_key", "charged": False, "retry": "no", "message": "ac_test private query raw response"}
+        for change in ({}, {"reason": "demo_no_sample"}, {"code": "key_scope_denied"}, {"charged": None}):
+            SEEN.clear()
+            SCRIPT["POST /v1/sites/search/quote"] = [(403, {**payload, **change})]
+            with self.assertRaises(TypeError) as caught:
+                self.client.search_sites("private query", "douyin")  # type: ignore[call-arg]
+            reason = "Check your API key and permissions." if change else "The demo key does not support this quote. Use your own API key."
+            self.assertEqual(str(caught.exception), f"max_price is required. Nothing was submitted or held. Free quote failed. {reason} Call quote_sites with the original queries and platforms before setting max_price.")
+            self.assertIsNone(caught.exception.__context__)
+            self.assert_only_quote("/v1/sites/search/quote", {"queries": ["private query"], "platforms": ["douyin"]})
+
+    def test_no_amount_or_sensitive_details_if_quote_fails(self):
+        private = "ac_test private question raw response"
+        for status, payload, hint in [
+            (401, {"code": "unauthorized", "message": private}, "API key"),
+            (400, {"code": "invalid_params", "message": private}, "parameters"),
+            (429, {"code": private, "docs_url": private}, "Wait"),
+            (200, {"data": {"item": {"currency": private, "max_charge": "1"}}}, "USD total"),
+            (200, {"data": {"item": {"currency": "USD", "max_charge": private}}}, "USD total"),
+            (200, {"data": {"item": {"currency": "USD", "max_charge": "0.0000009"}}}, "USD total"),
+        ]:
+            SEEN.clear()
+            SCRIPT["POST /v1/answers/quote"] = [(status, payload)]
+            with self.assertRaises(TypeError) as caught:
+                self.client.ask_many(["private question"], ["chatgpt.web"], max_price=None)
+            message = str(caught.exception)
+            self.assertIn("Nothing was submitted or held", message)
+            self.assertIn(hint, message)
+            self.assertIn("Call quote with the original prompts, engines, samples and options", message)
+            self.assertNotRegex(message, "ac_test|private|raw response|max_price=|[0-9]")
+            self.assertIsNone(caught.exception.__context__)
+            self.assert_only_quote("/v1/answers/quote", {"prompts": ["private question"], "engines": ["chatgpt.web"], "samples": 1})
+        with patch("urllib.request.urlopen", side_effect=OSError(private)) as send:
+            with self.assertRaisesRegex(TypeError, "connection.*quote_sites") as caught:
+                self.client.search_sites("private query", "douyin")  # type: ignore[call-arg]
+            self.assertNotIn(private, str(caught.exception))
+            self.assertEqual([call.args[0].full_url for call in send.call_args_list], [self.client.base_url + "/v1/sites/search/quote"])
+
+    def test_explicit_quote_and_ask_many_do_not_quote_twice(self):
+        request = dict(prompts=["q"], engines=["chatgpt.web"])
+        SCRIPT["POST /v1/answers/quote"] = [(200, {"data": {"item": {"currency": "USD", "max_charge": "0.012340"}}})]
+        SCRIPT["POST /v1/answers"] = [(202, {"data": {"item": {"id": "j1", "counts": {"pending": 0, "failed": 0}}}})]
+        SCRIPT["GET /v1/answers"] = [(200, {"data": {"items": []}})]
+        quote = self.client.quote(**request)
+        self.client.ask_many(**request, max_price=quote["max_charge"], idempotency_key="k")
+        self.assertEqual([(r["method"], r["path"].split("?")[0]) for r in SEEN], [
+            ("POST", "/v1/answers/quote"), ("POST", "/v1/answers"), ("GET", "/v1/answers"),
+        ])
+        self.assertEqual(SEEN[1]["headers"]["X-Max-Price"], "0.012340")
+        self.assertEqual(SEEN[1]["headers"]["Idempotency-Key"], "k")
+        self.assertEqual(SEEN[1]["body"], dict(SEEN[0]["body"], wait=50))
+
+    def test_explicit_caps_keep_api_validation_and_required_signatures(self):
+        for submit in (self.client.ask, self.client.ask_many, self.client.search_sites):
+            price = inspect.signature(submit).parameters["max_price"]
+            self.assertIs(price.default, inspect.Parameter.empty)
+            self.assertEqual(price.kind, inspect.Parameter.KEYWORD_ONLY)
+            path = "/v1/sites/search" if submit == self.client.search_sites else "/v1/answers"
+            for cap, code in [(0, "max_price_exceeded"), ("", "invalid_params"), ("-1", "invalid_params"), ("NaN", "invalid_params")]:
+                SEEN.clear()
+                SCRIPT["POST " + path] = [(400, {"code": code, "charged": False})]
+                with self.assertRaises(AskCrawlError) as caught:
+                    submit(["q"], ["douyin" if path == "/v1/sites/search" else "chatgpt.web"], max_price=cap, idempotency_key="k")
+                self.assertEqual(caught.exception.code, code)
+                self.assertEqual([(r["path"], r["headers"]["X-Max-Price"], r["headers"]["Idempotency-Key"]) for r in SEEN], [(path, str(cap), "k")])
 
     def test_answers_follows_pages(self):
         SCRIPT["GET /v1/answers"] = [
