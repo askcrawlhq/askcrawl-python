@@ -1,4 +1,4 @@
-name: Build or publish askcrawl 0.4.5
+name: Build or publish askcrawl 0.4.6
 on:
   workflow_dispatch:
     inputs:
@@ -27,11 +27,11 @@ on:
 
 permissions: {}
 concurrency:
-  group: askcrawl-python-0.4.5
+  group: askcrawl-python-0.4.6
   cancel-in-progress: false
 env:
-  SDIST: askcrawl-0.4.5.tar.gz
-  WHEEL: askcrawl-0.4.5-py3-none-any.whl
+  SDIST: askcrawl-0.4.6.tar.gz
+  WHEEL: askcrawl-0.4.6-py3-none-any.whl
   REMOTE: https://github.com/askcrawlhq/askcrawl-python.git
 
 jobs:
@@ -60,13 +60,13 @@ jobs:
           ref: ${{ github.sha }}
           fetch-depth: 2
           persist-credentials: false
-      - name: Bind the parent tree and only the reviewed workflow addition
+      - name: Bind the parent tree and only the reviewed workflow replacement
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           test "$(git show -s --format=%P HEAD)" = "$(git rev-parse HEAD^)"
-          test "$(git rev-parse HEAD^:)" = e23f1607c2fabccd2f89940102f398f25993df19
-          test "$(git diff --name-status HEAD^ HEAD)" = $'A\t.github/workflows/publish.yml'
+          test "$(git rev-parse HEAD^:)" = 82c124304c3ff060b38b20cfc099afe0e13b10d9
+          test "$(git diff --name-status HEAD^ HEAD)" = $'M\t.github/workflows/publish.yml'
           test "$(git ls-tree HEAD .github/workflows/publish.yml | cut -d' ' -f1)" = 100644
           test -z "$(git status --porcelain --untracked-files=all)"
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
@@ -81,7 +81,7 @@ jobs:
           with open("pyproject.toml", "rb") as f:
               project = tomllib.load(f)["project"]
           if (project["name"], project["version"], project["license"], project["urls"]["Source"]) != (
-              "askcrawl", "0.4.5", "MIT", "https://github.com/askcrawlhq/askcrawl-python"
+              "askcrawl", "0.4.6", "MIT", "https://github.com/askcrawlhq/askcrawl-python"
           ):
               raise SystemExit("Unexpected project metadata")
           PYTHON
@@ -237,7 +237,8 @@ jobs:
           test -z "${TWINE_USERNAME:-}${TWINE_PASSWORD:-}${PYPI_API_TOKEN:-}"
           curl -qfsS --max-time 20 https://pypi.org/pypi/askcrawl/json |
             jq -e '.info.name == "askcrawl" and .info.version == "0.4.4"
-              and (.releases["0.4.4"] | length > 0) and (.releases | has("0.4.5") | not)' >/dev/null
+              and (.releases["0.4.4"] | length > 0) and (.releases | has("0.4.5") | not)
+              and (.releases | has("0.4.6") | not)' >/dev/null
           test "$(git -c http.followRedirects=false ls-remote --exit-code "$REMOTE" refs/heads/main | cut -f1)" = "$GITHUB_SHA"
           cd dist
           sha256sum "$SDIST" "$WHEEL" | cmp - "$RUNNER_TEMP/verified/SHA256SUMS"
