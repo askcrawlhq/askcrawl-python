@@ -1,0 +1,249 @@
+name: Build or publish askcrawl 0.4.5
+on:
+  workflow_dispatch:
+    inputs:
+      operation:
+        description: Build only, or publish an independently reviewed build
+        type: choice
+        options: [build, publish]
+        default: build
+        required: true
+      build_run:
+        description: Original build run ID (publish only)
+        type: string
+      artifact_id:
+        description: Original artifact ID (publish only)
+        type: string
+      review_sha256:
+        description: SHA-256 of the private review record (publish only)
+        type: string
+      manifest_sha256:
+        description: Reviewed SHA-256 of SHA256SUMS (publish only)
+        type: string
+      reviewed_commit:
+        description: Reviewed 40-character public main commit including this workflow
+        type: string
+        required: true
+
+permissions: {}
+concurrency:
+  group: askcrawl-python-0.4.5
+  cancel-in-progress: false
+env:
+  SDIST: askcrawl-0.4.5.tar.gz
+  WHEEL: askcrawl-0.4.5-py3-none-any.whl
+  REMOTE: https://github.com/askcrawlhq/askcrawl-python.git
+
+jobs:
+  target:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    permissions:
+      contents: read
+    steps:
+      - name: Require the reviewed public main
+        env:
+          REVIEWED: ${{ inputs.reviewed_commit }}
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REPOSITORY" = askcrawlhq/askcrawl-python
+          test "$GITHUB_REPOSITORY_ID" = 1480624210
+          test "$GITHUB_REPOSITORY_OWNER_ID" = 363941245
+          test "$GITHUB_REF" = refs/heads/main
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          [[ "$REVIEWED" =~ ^[0-9a-f]{40}$ ]]
+          test "$GITHUB_SHA" = "$REVIEWED"
+          test "$(git -c http.followRedirects=false ls-remote --exit-code "$REMOTE" refs/heads/main | cut -f1)" = "$REVIEWED"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Bind the parent tree and only the reviewed workflow addition
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git show -s --format=%P HEAD)" = "$(git rev-parse HEAD^)"
+          test "$(git rev-parse HEAD^:)" = e23f1607c2fabccd2f89940102f398f25993df19
+          test "$(git diff --name-status HEAD^ HEAD)" = $'A\t.github/workflows/publish.yml'
+          test "$(git ls-tree HEAD .github/workflows/publish.yml | cut -d' ' -f1)" = 100644
+          test -z "$(git status --porcelain --untracked-files=all)"
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.13.11'
+      - name: Check Python metadata
+        run: |
+          set -euo pipefail
+          test "$(python --version)" = 'Python 3.13.11'
+          python - <<'PYTHON'
+          import tomllib
+          with open("pyproject.toml", "rb") as f:
+              project = tomllib.load(f)["project"]
+          if (project["name"], project["version"], project["license"], project["urls"]["Source"]) != (
+              "askcrawl", "0.4.5", "MIT", "https://github.com/askcrawlhq/askcrawl-python"
+          ):
+              raise SystemExit("Unexpected project metadata")
+          PYTHON
+      - name: Test without signing or publishing permissions
+        if: inputs.operation == 'build'
+        run: |
+          set -euo pipefail
+          PYTHONPATH=src python3 -m unittest discover -s tests
+
+  candidate:
+    if: inputs.operation == 'build'
+    needs: target
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.13.11'
+      - name: Build once from the pinned checkout
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          test "$(git -c http.followRedirects=false ls-remote --exit-code "$REMOTE" refs/heads/main | cut -f1)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          mkdir "$RUNNER_TEMP/review"
+          python -m venv "$RUNNER_TEMP/builder"
+          source "$RUNNER_TEMP/builder/bin/activate"
+          python -m pip --isolated install --disable-pip-version-check --only-binary=:all: --no-deps --require-hashes -r /dev/stdin <<'TOOLS'
+          uv==0.9.27 --hash=sha256:79939f7e92d707fb84933509df747d1b88b00d94ebe41f3a1e30916cc33c7307
+          setuptools==80.9.0 --hash=sha256:062d34222ad13e0cc312a4c02d73f059e86a4acbfbdea8f8f76b28c99f306922
+          TOOLS
+          uv build --offline --no-build-isolation --no-python-downloads --python "$VIRTUAL_ENV/bin/python" --out-dir "$RUNNER_TEMP/dist"
+          mv "$RUNNER_TEMP/dist/$SDIST" "$RUNNER_TEMP/dist/$WHEEL" "$RUNNER_TEMP/review/"
+          cd "$RUNNER_TEMP/review"
+          sha256sum "$SDIST" "$WHEEL" > SHA256SUMS
+      - id: sign_sdist
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: ${{ runner.temp }}/review/${{ env.SDIST }}
+          create-storage-record: false
+          push-to-registry: false
+      - id: sign_wheel
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: ${{ runner.temp }}/review/${{ env.WHEEL }}
+          create-storage-record: false
+          push-to-registry: false
+      - name: Keep each bundle with its original file
+        env:
+          SDIST_BUNDLE: ${{ steps.sign_sdist.outputs.bundle-path }}
+          WHEEL_BUNDLE: ${{ steps.sign_wheel.outputs.bundle-path }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/review"
+          test -s "$SDIST_BUNDLE"
+          cp "$SDIST_BUNDLE" "$SDIST.jsonl"
+          test -s "$WHEEL_BUNDLE"
+          cp "$WHEEL_BUNDLE" "$WHEEL.jsonl"
+          sha256sum -c SHA256SUMS
+          test "$(find . -mindepth 1 | wc -l)" -eq 5
+          cat SHA256SUMS >> "$GITHUB_STEP_SUMMARY"
+          sha256sum SHA256SUMS >> "$GITHUB_STEP_SUMMARY"
+      - id: upload
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: askcrawl-python-${{ github.run_id }}
+          path: ${{ runner.temp }}/review/
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    if: inputs.operation == 'publish'
+    needs: target
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: pypi
+    permissions:
+      actions: read
+      contents: read
+      attestations: read
+      id-token: write
+    env:
+      MANIFEST: ${{ inputs.manifest_sha256 }}
+      BUILD: ${{ inputs.build_run }}
+      ARTIFACT: ${{ inputs.artifact_id }}
+    steps:
+      - name: Require a separate grant for the reviewed build
+        env:
+          GRANT: ${{ vars.SDK_PYPI_GRANT }}
+          REVIEW: ${{ inputs.review_sha256 }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          test "$GITHUB_REF_PROTECTED" = true
+          [[ "$BUILD" =~ ^[1-9][0-9]*$ && "$ARTIFACT" =~ ^[1-9][0-9]*$ ]]
+          [[ "$REVIEW" =~ ^[0-9a-f]{64}$ ]]
+          [[ "$MANIFEST" =~ ^[0-9a-f]{64}$ ]]
+          test "$GRANT" = "$GITHUB_SHA:$BUILD:$ARTIFACT:$MANIFEST:$REVIEW"
+          api="repos/$GITHUB_REPOSITORY/actions/runs/$BUILD"
+          gh api "$api" | jq -e --arg sha "$GITHUB_SHA" --arg run "$BUILD" '
+            (.id | tostring) == $run and .run_attempt == 1 and .event == "workflow_dispatch"
+            and .path == ".github/workflows/publish.yml" and .repository.id == 1480624210
+            and .head_branch == "main" and .head_sha == $sha and .conclusion == "success"' >/dev/null
+          gh api "$api/artifacts" | jq -e --arg name "askcrawl-python-$BUILD" --arg id "$ARTIFACT" '
+            .total_count == 1 and .artifacts[0].name == $name and .artifacts[0].expired == false
+            and (.artifacts[0].id | tostring) == $id' >/dev/null
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.build_run }}
+          artifact-ids: ${{ inputs.artifact_id }}
+          merge-multiple: true
+          digest-mismatch: error
+          path: ${{ runner.temp }}/verified
+      - name: Require the two reviewed distributions and verify each bundle
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/verified"
+          shopt -s dotglob nullglob
+          entries=(*)
+          test "${#entries[@]}" = 5
+          for f in SHA256SUMS "$SDIST" "$SDIST.jsonl" "$WHEEL" "$WHEEL.jsonl"; do
+            test -s "$f" && test -f "$f" && test ! -L "$f" || exit 1
+          done
+          echo "$MANIFEST  SHA256SUMS" | sha256sum -c -
+          sha256sum "$SDIST" "$WHEEL" | cmp - SHA256SUMS
+          for f in "$SDIST" "$WHEEL"; do
+            gh attestation verify "$f" --bundle "$f.jsonl" --repo "$GITHUB_REPOSITORY" \
+              --source-digest "$GITHUB_SHA" --source-ref refs/heads/main --deny-self-hosted-runners \
+              --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/publish.yml"
+          done
+          mkdir "$GITHUB_WORKSPACE/dist"
+          mv "$SDIST" "$WHEEL" "$GITHUB_WORKSPACE/dist/"
+      - name: Recheck main, registry and OIDC immediately before publishing
+        run: |
+          set -euo pipefail
+          test -n "${ACTIONS_ID_TOKEN_REQUEST_URL:-}"
+          test -n "${ACTIONS_ID_TOKEN_REQUEST_TOKEN:-}"
+          test -z "${TWINE_USERNAME:-}${TWINE_PASSWORD:-}${PYPI_API_TOKEN:-}"
+          curl -qfsS --max-time 20 https://pypi.org/pypi/askcrawl/json |
+            jq -e '.info.name == "askcrawl" and .info.version == "0.4.4"
+              and (.releases["0.4.4"] | length > 0) and (.releases | has("0.4.5") | not)' >/dev/null
+          test "$(git -c http.followRedirects=false ls-remote --exit-code "$REMOTE" refs/heads/main | cut -f1)" = "$GITHUB_SHA"
+          cd dist
+          sha256sum "$SDIST" "$WHEEL" | cmp - "$RUNNER_TEMP/verified/SHA256SUMS"
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
+        with:
+          packages-dir: dist/
+          attestations: true
+          skip-existing: false
+          verify-metadata: true
