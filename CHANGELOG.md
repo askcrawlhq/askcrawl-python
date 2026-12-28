@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.4.5 (unreleased)
+
+- 每单最多 100 题、500 条回答。20 个客户分 20 单，每单 60 条。元宝 App 提供官方分享长图，DeepSeek App 提供官方分享页截图。
+- Show the free Chinese sample, citation status and recommendation evidence before the platform tables.
+
+- Correct the examples. Each job accepts up to 100 prompts and 500 answers. Yuanbao App supplies an official share image and link. DeepSeek App supplies a screenshot of the official share page. Check the selected tier before requesting evidence.
+
 ## 0.4.4 (2026-12-25)
 
 - README: point MCP CLI setup to the published npm package (`npx -y askcrawl-mcp`) and direct remote MCP (`https://api.askcrawl.com/mcp`). The User-Agent reports `0.4.4`.

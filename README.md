@@ -1,32 +1,83 @@
 # askcrawl
 
-AskCrawl is a hosted API for real AI answers across 46 surfaces: the real websites of ChatGPT, Gemini, Perplexity, Google AI Overviews and Google AI Mode, plus the websites and mobile apps of Doubao (豆包), DeepSeek, Yuanbao (元宝), Qwen (千问), Kimi and ERNIE (文心). Every reply returns the full answer text and sources as JSON (`cited: true` vs `false` on 28 surfaces), plus the searches the AI ran (23 surfaces) and product cards (11 surfaces). **Verifiable evidence built in:** 23 surfaces support full-page screenshots (`screenshot=True`, 21 with conditional `screenshot_if_mentioned=True` billed only when a target brand appears), 19 surfaces include platform share links, and every answer stores its raw response and SHA-256 checksum for 12 months. Target 31 Chinese provinces (11 web surfaces, no extra fee) and 48–241 countries (ChatGPT 150, Perplexity/Copilot/Grok 241). The same key also unlocks 30 companion data endpoints—including search and cited post details (`/v1/posts/details/get`) across 8 Chinese social platforms plus Reddit and YouTube, and historical citation lookup (`/v1/questions/mentions/list`, from $0.30/100 rows)—alongside hosted OpenAI-compatible endpoints (`/v1/chat/completions`) and MCP (`https://api.askcrawl.com/mcp`, or `npx -y askcrawl-mcp`). Up to 500 answers per job and 2,000 in flight, with signed webhooks, free pre-run quotes, `max_price` caps and no charge for failed captures.
+<!-- fees:start -->
+用 AskCrawl 托管 API `POST /v1/answers` 批量取手机 App 回答，基础版豆包（`doubao.app`）和千问（`qwen.app`）每条 `$0.0191`，DeepSeek（`deepseek.app`）每条 `$0.0221`。豆包和 DeepSeek 可带来源和引用标记。千问用 `qwen.web` 查来源，只算列出，不算明引。
+
+失败（failed）免费，拒答（refused）和无回答（no_answer）收费。新户送 `$0.20`，试用含附加项每条最多 `$0.03`，同时未结最多 100 条。`$10` 起充。
+<!-- fees:end -->
+
+Ask AI in Python.
+
+演示 Key 免费免注册，只回固定样例。自己的题用自有 Key，按条收费。
+
+`pip install askcrawl`（Python 3.9+）
+
+```python
+from askcrawl import AskCrawl, DEMO_KEY
+run = AskCrawl(api_key=DEMO_KEY).ask_many("500元以内的降噪耳机哪款值得买？",
+    ["doubao.app", "deepseek.app", "yuanbao.app"],
+    max_price="0.0603", idempotency_key="demo-1")
+for a in run:
+    print(a["engine"], a["prompt"], a["status"], (a.get("text") or "")[:150], (a.get("citations") or [])[:2])
+```
+
+元宝说“通勤降噪首选”，这是推荐。只看顺序无法判断。`cited` 为 `true` 才是明引，`false` 只列出，`null` 或缺失为未知。
+
+看 `judgments` 的 `judgment.recommendation`。`recommended` 推荐，`mentioned` 只提到，`not_recommended` 劝退。
+
+上例把千问换成元宝（`yuanbao.app`）。演示里只有元宝答的是耳机题，豆包和 DeepSeek 分别答跑鞋和防晒题。看 `prompt` 核对原题。
+
+SDK 提交后自动等待并取回答，来源可能为空。直接调 API 时，用 `GET /v1/jobs/{id}` 查进度，结束后用 `GET /v1/answers?job_id={id}` 分页取回答。
+
+自有任务用 `run.judgments(["索尼"])`，默认把问题和回答交给模型判断。只查提及就传第二个参数 `judge=False`。`unclear` 或没有判断时，回到原文核对。
+
+下表来自耳机样板项目的两期离线结果，判断口径同上。演示 Key 只返回固定样例，自选品牌需用自己的 Key。
+
+| 采集日期 | 判断 | 平台与证据 |
+|---|---|---|
+| 2026-12-22 | 推荐索尼 | 豆包 App “索尼 WF-1000XM5（降噪旗舰，地铁首选）” |
+| 2026-12-22 | 只提到苹果 | 千问网页 “此外，它采用了与苹果同款的发泡硅胶耳帽，被动降噪也表现出色。” |
+| 2026-12-23 | 劝退跑步用普通 AirPods | 元宝网页 “普通 AirPods、普通半入耳豆**没有耳挂/耳翼，跑步很容易掉**，别用它们跑。” |
+
+12 月 22 日那期，千问网页列出中关村在线的一篇降噪耳机文章，`cited: null`。是否用上这篇文章还不知道，不能记成没用上。
+
+## 给客户定期采，或核对发稿后有没有被引用
+
+无月费，充值余额不过期。每单 1～100 题，每题在每个端问 1～100 次。题数 × 不重复的端数 × 次数 ≤ 500。SDK 不代拆。换用自己的 Key 新建 `client`，先用 `client.quote(prompts, engines)` 免费报价。报价成功后另核余额、单条上限和未结条数。确认后按相同输入和报价上限提交，只补失败项。上例换成自己的题，三个 App 均用基础版、各问一次、不选附加项，最高 `$0.0603`。也可用 MCP 或兼容 OpenAI 格式的接口。
+
+2026 年 12 月 22 日，耳机样板的豆包 App、DeepSeek App、元宝网页、千问网页和百度 AI 搜索共 200 条。首末两条采集时间相隔约 9 分钟，未计入首条前的等待。
+
+**元宝和 DeepSeek App 怎么核对？** 元宝可附官方分享长图，DeepSeek 可附手机上打开的官方分享页截图，两者都可附平台分享链接。截到才另收 `$0.0191`，只加图时每条最高分别为 `$0.0382` 和 `$0.0412`，都超出试用单条上限，需先充值。
+
+**豆包 App 截图多少钱？** 每条另加 `$0.0191`，截到才收。基础版只加截图时最高 `$0.0382`，需先充值。支持 `screenshot_if_mentioned` 的端可指定只在提及品牌时截图。先查档位和条件。
+
+**能按客户分账吗？** 每户单独提交，按 `charged` 分账。[多户报价与中断恢复](https://github.com/askcrawlhq/askcrawl/blob/main/docs/zh/answers/monitor-many-clients.md)
+
+**发稿后怎么核对？** 按原题复查，先看正文和引用标记，再查来源网址。校验值只供比对留存文件。
 
 <!-- prices:start -->
-**46 platforms, from $0.0013 per answer.** ChatGPT $0.0018, Google AI Overviews $0.0016, Gemini $0.00225, Perplexity $0.0032, Doubao website from $0.00625, Doubao, Yuanbao and Qwen apps $0.0191, DeepSeek API $0.0064, DeepSeek app $0.0221. New accounts get $0.20 of trial credit for answers that cost up to $0.03 each, add-ons included: enough for about 111 ChatGPT answers or 10 from the Doubao app. [All prices](#platforms-and-prices) · [中文说明](#中文说明)
+**From `$0.0013` per answer.** ChatGPT `$0.0018`, Google AI Overviews `$0.0016`, Gemini `$0.00225`, Perplexity `$0.0032`, Doubao website from `$0.00625`, Doubao, Yuanbao and Qwen apps `$0.0191`, DeepSeek API `$0.0064`, DeepSeek app `$0.0221`. New accounts get `$0.20` of trial credit for answers that cost up to `$0.03` each, add-ons included (at most 100 outstanding trial answers): enough for about 111 ChatGPT answers or 10 from the Doubao app. [All prices](#platforms-and-prices) · [中文说明](#中文说明)
 <!-- prices:end -->
 
-[PyPI (`askcrawl`)](https://pypi.org/project/askcrawl/) · [MCP package (`askcrawl-mcp`)](https://www.npmjs.com/package/askcrawl-mcp) · [Node.js (`askcrawl`)](https://www.npmjs.com/package/askcrawl) · [Docs](https://www.askcrawl.com/docs/) · [Evidence & screenshots](https://www.askcrawl.com/docs/evidence/)
+[PyPI (`askcrawl`)](https://pypi.org/project/askcrawl/) · [MCP package (`askcrawl-mcp`)](https://www.npmjs.com/package/askcrawl-mcp) · [Node.js (`askcrawl`)](https://www.npmjs.com/package/askcrawl) · [Docs](https://www.askcrawl.com/docs/?ref=askcrawl-python&utm_source=askcrawl-python) · [Evidence & screenshots](https://www.askcrawl.com/docs/evidence/?ref=askcrawl-python&utm_source=askcrawl-python)
 
 ## 中文
 
-**用代码向豆包、DeepSeek、元宝、千问、Kimi、文心的网页和手机 App，以及 ChatGPT、Gemini、Perplexity、Google AI 概览等 46 个真实入口提问，拿回回答原文、引用来源（28 个入口区分用进回答与只搜到）、AI 搜过的词、商品卡、整屏截图和平台官方分享链接（JSON）。**
-
-- **整屏截图、官方分享链接与 12 个月留证：** 23 个入口支持整屏截图（21 个支持 `screenshot_if_mentioned` 仅在提及目标品牌时截图计费），19 个入口带平台官方分享链接；手机 App 真机提问（含豆包、DeepSeek、元宝、千问、Kimi、文心、微信搜一搜 AI、小红书点点），每条回答默认留存原始返回与 SHA-256 校验值 12 个月。
 - **AskCrawl 采的是用户在网页和 App 里看到的回答，和官方模型 API 的回答不是一回事**（要官方接口的也有，单独标明）。同一时刻各问一遍，DeepSeek App 和官方接口引用的网址只重合 16%（App 自己问两次重合 24%，2026 年 12 月 10 日）。
 <!-- cost-zh:start -->
-- **国内国外 46 个入口，一个 AskCrawl Key，一种返回格式。** 除了上面这些，还有百度 AI 搜索、夸克搜索、抖音 AI 搜、小红书点点、微信搜一搜 AI、知乎直答。
-- **AskCrawl 按条付费，没有月费，没采到不收费。** 豆包网页每条约 ¥0.042 起，豆包 App、元宝 App、千问 App 约 ¥0.128，DeepSeek App 约 ¥0.148，ChatGPT 网页约 ¥0.012。新账户送 $0.20，约够 10 条豆包 App。提交前免费报价，可能超过你设的上限就不提交。
-- **服务商给多个客户定期采：** 20 个客户、每家 10 个问题，在豆包网页（未登录）、千问网页、百度 AI 搜索、DeepSeek 官方接口、元宝网页、Kimi 网页各问一次，共 1,200 条，约 $12.67（约 ¥85），一次提交，结果一张表。
+- **一个 AskCrawl Key，一种返回格式。** 还可问百度 AI 搜索、夸克搜索、抖音 AI 搜、小红书点点、微信搜一搜 AI、知乎直答。
+- **AskCrawl 按条付费，没有月费，没采到不收费。** 豆包网页每条约 ¥0.042 起，豆包 App、元宝 App、千问 App 约 ¥0.128，DeepSeek App 约 ¥0.148，ChatGPT 网页约 ¥0.012。新账户送 `$0.20`，约够 10 条豆包 App。提交前免费报价，可能超过你设的上限就不提交。
+- **付费分单（需充值）。** 20 个客户、每家 10 个问题，在豆包网页（未登录）、千问网页、百度 AI 搜索、DeepSeek 官方接口、元宝网页、Kimi 网页各问一次。每户一单 60 条，`$0.6335`。20 单共 1,200 条，约 `$12.67`（约 ¥85）。逐户报价，核对总预算并确认后分单提交，结果可合成一张表。每单最多 100 题、500 条回答。
 <!-- cost-zh:end -->
-- **31 省与多国出口 + 社媒原文穿透 + 历史反查：** 11 个国内网页端支持 31 省指定出口（不加价），海外端支持 48–241 国（ChatGPT 150 国、Perplexity/Copilot 241 国）；同一个 Key 同步开放抖音、小红书、公众号、视频号、知乎、B 站、微博、快手及 Reddit/YouTube 搜索与被引原帖详情（`/v1/posts/details/get`），以及 ChatGPT / Google AI 概览历史引用反查（`/v1/questions/mentions/list`，$0.30/100 条）。
-- **面向生产批量任务，免维护浏览器脚本：** 单批最多 500 条、在途最多 2,000 条并发，带 Webhook 签名通知、幂等防重扣和只补失败项；同时提供服务端托管 OpenAI 兼容端点（`https://api.askcrawl.com/v1`）与远程 MCP（`https://api.askcrawl.com/mcp`，也可 `npx -y askcrawl-mcp` 直连）。品牌有没有被提到、AI 推荐了谁、引用了哪些网页，直接算出来，可以每天或每周自动跑。
+- **按地区看结果。** 先查各端支持的省份或国家。同一个 Key 同步开放抖音、小红书、公众号、视频号、知乎、B 站、微博、快手及 Reddit/YouTube 搜索与被引原帖详情（`/v1/posts/details/get`）。
+- **反查 ChatGPT 和 Google AI 概览引用过你的问题。** `/v1/questions/mentions/list` 每次成功调用 `$0.30`，最多返回 100 条。空结果、不足一页都按一次收费，每翻一页另计一次。请求失败不收费。一次调用已超过新账户的试用余额，请先充值。
+- **面向生产批量任务，免维护浏览器脚本：** 每单最多 100 题、500 条，另受账户未结额度限制，带 Webhook 签名通知、幂等防重扣和只补失败项；同时提供服务端托管 OpenAI 兼容端点（`https://api.askcrawl.com/v1`）与远程 MCP（`https://api.askcrawl.com/mcp`，也可 `npx -y askcrawl-mcp` 直连）。品牌有没有被提到、AI 推荐了谁、引用了哪些网页，直接算出来，可以每天或每周自动跑。
 
-[中文用法、全部价格和常见问题](#中文说明)
+[中文用法、单价和常见问题](#中文说明)
 
 ## English
 
-`askcrawl` is the official Python client for this hosted service: no dependencies, Python 3.9+. `ask_many` asks many questions on many platforms in one call, waits, collects failed answers once more and tells you who the answers recommend, with the sentence.
+`askcrawl` is the official Python client for this hosted service: no dependencies, Python 3.9+. `ask_many` asks many questions on many platforms in one call, waits, collects failed answers once more and returns the answers. Use `judgments` separately for recommendations.
 
 ```bash
 pip install askcrawl
@@ -39,24 +90,24 @@ client = AskCrawl(api_key=DEMO_KEY)  # Free saved samples. Your own key collects
 run = client.ask_many("Which running shoes are best for flat feet?", "chatgpt.web",
                       max_price="0.05", idempotency_key="python-demo-shoes-run-1")
 answer = next(each for each in run if each["engine"] == "chatgpt.web")
-print(answer["text"][:105])
+print(answer["text"].split("\n\n")[1][:79])
 print([source["url"] for source in answer["citations"] if source["cited"]][:2])
 print(answer["search_queries"])
 ```
 
-Output:
+Output (the first sentence of paragraph two, two cited URLs and the search queries from this saved answer):
 
 ```text
-The best running shoes for flat feet are generally **stability running shoes with a wide, supportive base
+My top recommendation is the **Brooks Adrenaline GTS 25** for everyday running.
 ['https://www.runnersworld.com/gear/a25750345/running-shoes-flat-feet/', 'https://runrepeat.com/guides/best-flat-feet-running-shoes']
 ['best running shoes for flat feet stability shoes guide 2026']
 ```
 
-It runs without an account: the demo key returns [saved real answers](https://www.askcrawl.com/docs/quickstart/#demo), one per platform.
+It runs without an account: the demo key returns [saved real answers](https://www.askcrawl.com/docs/quickstart/?ref=askcrawl-python&utm_source=askcrawl-python#demo), one per platform.
 
 ## Collect your own answers
 
-Create a key in the [console](https://www.askcrawl.com/console/keys/?utm_source=askcrawl-python), then `export ASKCRAWL_API_KEY="your key"`.
+Create a key in the [console](https://www.askcrawl.com/console/keys/?ref=askcrawl-python&utm_source=askcrawl-python), then `export ASKCRAWL_API_KEY="your key"`.
 
 ```python
 from askcrawl import AskCrawl
@@ -103,71 +154,71 @@ Track a brand with one command: `npx ai-visibility-tracker demo` opens a finishe
 |---|---|---|
 | Whose answer | The one people see on the website or in the mobile app | The one the model writes for an API call |
 | Platforms | All of the ones below, with one key and one JSON format | One vendor per API |
-| Sources | The same fields on every platform, with `cited` separating used from found | A different format per vendor |
+| Sources | The same fields on every platform, with `cited` showing explicit citation, listing only or unknown | A different format per vendor |
 | Searches and product cards | `search_queries` and `products`, on the platforms that show them | Depends on the vendor |
 | Proof | Capture time, surface and the raw response with a SHA-256 checksum, kept for 12 months | Your own logs |
 | Price | Per answer | Usually per token |
 
-How much the surface matters depends on the platform. On December 10, 2026 we sent the same prompts to both sides at the same moment. Of the URLs Perplexity's website cited, 33% were also in its API's list; when the website was asked twice, about 75% repeated. DeepSeek's app and API shared 16% of cited URLs, and two runs of the app shared 24%. [Data and method, 384 answers, CC BY 4.0](https://www.askcrawl.com/research/web-vs-api/).
+How much the surface matters depends on the platform. On December 10, 2026 we sent the same prompts to both sides at the same moment. Of the URLs Perplexity's website cited, 33% were also in its API's list; when the website was asked twice, about 75% repeated. DeepSeek's app and API shared 16% of cited URLs, and two runs of the app shared 24%. [Data and method, 384 answers, CC BY 4.0](https://www.askcrawl.com/research/web-vs-api/?ref=askcrawl-python&utm_source=askcrawl-python).
 
 ## Platforms and prices
 
 <!-- platforms:start -->
-46 platforms, basic-tier prices. "Used / found" means each source is marked as used in the answer or only found while searching.
+Basic prices. For each source, `cited: true` means explicitly cited, `false` means listed only and `null` or absent means unknown.
 
 | Platform | Asked through | Engine ID | Comes with | Per answer | Per 1,000 |
 |---|---|---|---|--:|--:|
-| ChatGPT | website | `chatgpt.web` | sources (used / found), searches, product cards, screenshot add-on (full tier) | $0.0018 | $1.80 |
-| Gemini | website | `gemini.web` | sources (used / found), screenshot add-on | $0.00225 | $2.25 |
-| Perplexity | website | `perplexity.web` | sources (used / found), searches | $0.0032 | $3.20 |
-| Perplexity Sonar API | official API | `perplexity.api` | sources | $0.0092 | $9.20 |
-| Claude API with web search | official API | `claude.api` | sources (used / found), searches | $0.0189 | $18.90 |
-| Microsoft Copilot | website | `copilot.web` | sources (used / found) | $0.00415 | $4.15 |
-| Grok | website | `grok.web` | sources, searches | $0.00435 | $4.35 |
-| Meta AI | website | `meta_ai.web` | sources (used / found), searches, product cards, screenshot add-on (full tier) | $0.00375 | $3.75 |
-| Google AI Overviews | website | `google.ai_overview` | sources (used / found on the full tier) | $0.0016 | $1.60 |
-| Google AI Mode | website | `google.ai_mode` | sources (used / found), product cards, screenshot add-on | $0.0031 | $3.10 |
-| Bing Copilot Search | website | `bing.copilot_search` | sources (used / found on the full tier), screenshot add-on (full tier) | $0.0013 | $1.30 |
-| Naver AI Briefing | website | `naver.ai_briefing` | sources | $0.0021 | $2.10 |
-| Naver AI Tab | website | `naver.ai_tab` | sources (used / found) | $0.0021 | $2.10 |
-| Amazon Rufus / Alexa for Shopping | website | `amazon.assistant` | product cards | $0.0113 | $11.30 |
-| DeepSeek API | official API | `deepseek.api` | sources (used / found), searches | $0.0064 | $6.40 |
-| DeepSeek Web | website | `deepseek.web` | sources (used / found), searches (with thinking mode, $0.0191 extra), screenshot add-on | $0.0191 | $19.10 |
-| Doubao Web | website | `doubao.web` | sources (used / found), searches, product cards, screenshot add-on | $0.0191 | $19.10 |
-| Doubao Web (signed out) | website | `doubao.web_signed_out` | sources, searches | $0.00625 | $6.25 |
-| Tencent Yuanbao Web | website | `yuanbao.web` | sources (used / found), product cards, screenshot add-on | $0.0191 | $19.10 |
-| Qwen Web | website | `qwen.web` | sources, searches | $0.00625 | $6.25 |
-| Qwen Web (with screenshots) | website | `qwen.web_screenshot` | sources (used / found), searches, screenshot add-on | $0.0191 | $19.10 |
-| ERNIE (Wenxin) Web | website | `ernie.web` | sources | $0.0021 | $2.10 |
-| ERNIE (Wenxin) Web (with screenshots) | website | `ernie.web_screenshot` | sources, product cards, screenshot add-on | $0.0191 | $19.10 |
-| Kimi Web | website | `kimi.web` | sources (used / found), searches, screenshot add-on | $0.0191 | $19.10 |
-| Zhipu GLM | website | `zhipu.web` | sources (used / found), searches | $0.0634 | $63.40 |
-| Metaso | website | `metaso.web` | sources (used / found), searches | $0.0634 | $63.40 |
-| iFLYTEK Spark | website | `spark.web` | sources, searches | $0.0634 | $63.40 |
-| Ant Afu | website | `afu.web` | sources (used / found), searches, screenshot add-on | $0.0221 | $22.10 |
-| Baidu AI Search | website | `baidu.ai_search` | sources (used / found), searches | $0.00625 | $6.25 |
-| Bing China AI Answers | website | `bing_cn.ai_search` | sources (used / found), screenshot add-on | $0.0191 | $19.10 |
-| Quark AI Search | website | `quark.search` | sources (used / found), searches, screenshot add-on | $0.0191 | $19.10 |
-| Quark Chat | website | `quark.chat` | sources, searches, screenshot add-on | $0.0191 | $19.10 |
-| Weibo AI Search | website | `weibo.ai_search` | sources (used / found), screenshot add-on | $0.0191 | $19.10 |
-| Douyin AI Search | website | `douyin.ai_search` | searches (with thinking mode, $0.0191 extra), screenshot add-on | $0.0253 | $25.30 |
-| Xiaohongshu Diandian | built into the platform | `xiaohongshu.diandian` | sources | $0.1057 | $105.70 |
-| Xiaohongshu Diandian Web | website | `xiaohongshu.diandian_web` | sources, screenshot add-on | $0.2113 | $211.30 |
-| Zhihu Zhida | built into the platform | `zhihu.zhida` | sources (used / found) | $0.00765 | $7.65 |
-| Doubao App | mobile app | `doubao.app` | sources (used / found), searches, product cards, screenshot add-on | $0.0191 | $19.10 |
-| Tencent Yuanbao App | mobile app | `yuanbao.app` | sources (used / found), product cards, screenshot add-on | $0.0191 | $19.10 |
-| Qwen App | mobile app | `qwen.app` | product cards, screenshot add-on | $0.0191 | $19.10 |
-| DeepSeek App | mobile app | `deepseek.app` | sources (used / found), searches (with thinking mode, $0.0191 extra), screenshot add-on | $0.0221 | $22.10 |
-| Kimi App | mobile app | `kimi.app` | sources (used / found), searches, screenshot add-on | $0.0191 | $19.10 |
-| ERNIE (Wenxin) App | mobile app | `ernie.app` | sources, product cards, screenshot add-on | $0.0221 | $22.10 |
-| WeChat AI Search | mobile app | `wechat.ai_search` | sources (used / found), screenshot add-on | $0.2113 | $211.30 |
-| Xiaohongshu Diandian App | mobile app | `xiaohongshu.diandian_app` | sources (used / found), screenshot add-on | $0.2113 | $211.30 |
-| Claude | website | `claude.web` | sources | $0.0078 | $7.80 |
+| ChatGPT | website | `chatgpt.web` | sources with citation flags, searches, product cards, screenshot add-on (full tier), `$0.0005` extra only if captured | `$0.0018` | `$1.80` |
+| Gemini | website | `gemini.web` | sources with citation flags, screenshot add-on, `$0.0005` extra only if captured | `$0.00225` | `$2.25` |
+| Perplexity | website | `perplexity.web` | sources with citation flags, searches | `$0.0032` | `$3.20` |
+| Perplexity Sonar API | official API | `perplexity.api` | sources | `$0.0092` | `$9.20` |
+| Claude API with web search | official API | `claude.api` | sources with citation flags, searches | `$0.0189` | `$18.90` |
+| Microsoft Copilot | website | `copilot.web` | sources with citation flags | `$0.00415` | `$4.15` |
+| Grok | website | `grok.web` | sources, searches | `$0.00435` | `$4.35` |
+| Meta AI | website | `meta_ai.web` | sources with citation flags, searches, product cards, screenshot add-on (full tier), `$0.0005` extra only if captured | `$0.00375` | `$3.75` |
+| Google AI Overviews | website | `google.ai_overview` | sources (citation flags on full tier) | `$0.0016` | `$1.60` |
+| Google AI Mode | website | `google.ai_mode` | sources with citation flags, product cards, screenshot add-on, `$0.0005` extra only if captured | `$0.0031` | `$3.10` |
+| Bing Copilot Search | website | `bing.copilot_search` | sources (citation flags on full tier), screenshot add-on (full tier), `$0.0005` extra only if captured | `$0.0013` | `$1.30` |
+| Naver AI Briefing | website | `naver.ai_briefing` | sources | `$0.0021` | `$2.10` |
+| Naver AI Tab | website | `naver.ai_tab` | sources with citation flags | `$0.0021` | `$2.10` |
+| Amazon Rufus / Alexa for Shopping | website | `amazon.assistant` | product cards | `$0.0113` | `$11.30` |
+| DeepSeek API | official API | `deepseek.api` | sources with citation flags, searches | `$0.0064` | `$6.40` |
+| DeepSeek Web | website | `deepseek.web` | sources with citation flags, searches (with thinking mode, `$0.0191` extra), screenshot add-on, `$0.0191` extra only if captured | `$0.0191` | `$19.10` |
+| Doubao Web | website | `doubao.web` | sources with citation flags, searches, product cards, screenshot add-on, `$0.0191` extra only if captured | `$0.0191` | `$19.10` |
+| Doubao Web (signed out) | website | `doubao.web_signed_out` | sources, searches | `$0.00625` | `$6.25` |
+| Tencent Yuanbao Web | website | `yuanbao.web` | sources with citation flags, product cards, screenshot add-on, `$0.0191` extra only if captured | `$0.0191` | `$19.10` |
+| Qwen Web | website | `qwen.web` | sources, searches | `$0.00625` | `$6.25` |
+| Qwen Web (with screenshots) | website | `qwen.web_screenshot` | sources with citation flags, searches, screenshot add-on, `$0.0191` extra only if captured | `$0.0191` | `$19.10` |
+| ERNIE (Wenxin) Web | website | `ernie.web` | sources | `$0.0021` | `$2.10` |
+| ERNIE (Wenxin) Web (with screenshots) | website | `ernie.web_screenshot` | sources, product cards, screenshot add-on, `$0.0191` extra only if captured | `$0.0191` | `$19.10` |
+| Kimi Web | website | `kimi.web` | sources with citation flags, searches, screenshot add-on, `$0.0191` extra only if captured | `$0.0191` | `$19.10` |
+| Zhipu GLM | website | `zhipu.web` | sources with citation flags, searches | `$0.0634` | `$63.40` |
+| Metaso | website | `metaso.web` | sources with citation flags, searches | `$0.0634` | `$63.40` |
+| iFLYTEK Spark | website | `spark.web` | sources, searches | `$0.0634` | `$63.40` |
+| Ant Afu | website | `afu.web` | sources with citation flags, searches, screenshot add-on, `$0.0191` extra only if captured | `$0.0221` | `$22.10` |
+| Baidu AI Search | website | `baidu.ai_search` | sources with citation flags, searches | `$0.00625` | `$6.25` |
+| Bing China AI Answers | website | `bing_cn.ai_search` | sources with citation flags, screenshot add-on, `$0.0191` extra only if captured | `$0.0191` | `$19.10` |
+| Quark AI Search | website | `quark.search` | sources with citation flags, searches, screenshot add-on, `$0.0191` extra only if captured | `$0.0191` | `$19.10` |
+| Quark Chat | website | `quark.chat` | sources, searches, screenshot add-on, `$0.0191` extra only if captured | `$0.0191` | `$19.10` |
+| Weibo AI Search | website | `weibo.ai_search` | sources with citation flags, screenshot add-on, `$0.0191` extra only if captured | `$0.0191` | `$19.10` |
+| Douyin AI Search | website | `douyin.ai_search` | searches (with thinking mode, `$0.0191` extra), screenshot add-on, `$0.0191` extra only if captured | `$0.0253` | `$25.30` |
+| Xiaohongshu Diandian | built into the platform | `xiaohongshu.diandian` | sources | `$0.1057` | `$105.70` |
+| Xiaohongshu Diandian Web | website | `xiaohongshu.diandian_web` | sources, screenshot add-on, `$0.0191` extra only if captured | `$0.2113` | `$211.30` |
+| Zhihu Zhida | built into the platform | `zhihu.zhida` | sources with citation flags | `$0.00765` | `$7.65` |
+| Doubao App | mobile app | `doubao.app` | sources with citation flags, searches, product cards, screenshot add-on, `$0.0191` extra only if captured | `$0.0191` | `$19.10` |
+| Tencent Yuanbao App | mobile app | `yuanbao.app` | sources with citation flags, product cards, optional official share image and link, `$0.0191` extra only if captured | `$0.0191` | `$19.10` |
+| Qwen App | mobile app | `qwen.app` | product cards, screenshot add-on, `$0.0191` extra only if captured | `$0.0191` | `$19.10` |
+| DeepSeek App | mobile app | `deepseek.app` | sources with citation flags, searches (with thinking mode, `$0.0191` extra), optional screenshot of the official share page and its link, `$0.0191` extra only if captured | `$0.0221` | `$22.10` |
+| Kimi App | mobile app | `kimi.app` | sources with citation flags, searches, screenshot add-on, `$0.0191` extra only if captured | `$0.0191` | `$19.10` |
+| ERNIE (Wenxin) App | mobile app | `ernie.app` | sources, product cards, screenshot add-on, `$0.0191` extra only if captured | `$0.0221` | `$22.10` |
+| WeChat AI Search | mobile app | `wechat.ai_search` | sources with citation flags, screenshot add-on, `$0.0191` extra only if captured | `$0.2113` | `$211.30` |
+| Xiaohongshu Diandian App | mobile app | `xiaohongshu.diandian_app` | sources with citation flags, screenshot add-on, `$0.0191` extra only if captured | `$0.2113` | `$211.30` |
+| Claude | website | `claude.web` | sources | `$0.0078` | `$7.80` |
 <!-- platforms:end -->
 
 `perplexity.api` uses Perplexity's Sonar API. Its [docs](https://docs.perplexity.ai/docs/agent-api/migrate-from-sonar/overview) say support for Sonar Chat Completions ended on September 27, 2026; synchronous and streaming requests keep working while Perplexity moves them to its Agent API model by model (checked December 22, 2026).
 
-The [pricing page](https://www.askcrawl.com/pricing/) also lists full tiers with more fields, and [each platform's page](https://www.askcrawl.com/engines/) shows how long it takes.
+The [pricing page](https://www.askcrawl.com/pricing/?ref=askcrawl-python&utm_source=askcrawl-python) also lists full tiers with more fields, and [each platform's page](https://www.askcrawl.com/engines/?ref=askcrawl-python&utm_source=askcrawl-python) shows how long it takes.
 
 ## What you pay
 
@@ -175,13 +226,14 @@ The [pricing page](https://www.askcrawl.com/pricing/) also lists full tiers with
 - **Running it again never charges twice.** The same `idempotency_key` returns the same job, even if your script was cut off after submitting. Change `run-1` to `run-2` when you want new answers.
 - **`max_price` is a hard limit** on the whole run, automatic retries included. If a request could cost more, nothing is submitted. Pass `retry_failed=0` to skip the automatic retry.
 - `run.charged` is what the run cost. There is no monthly fee: you pay from prepaid credit that does not expire.
-- A job starts as soon as you submit it, and the most it can cost is held until each answer settles. Answered, no-answer and refused results are charged; see [how each outcome is billed](https://www.askcrawl.com/pricing/#outcomes).
+- A job starts as soon as you submit it, and the most it can cost is held until each answer settles. Answered, no-answer and refused results are charged; see [how each outcome is billed](https://www.askcrawl.com/pricing/?ref=askcrawl-python&utm_source=askcrawl-python#outcomes).
 
 ## What you can check yourself
 
-- **Volume.** From November 21 to December 21, 2026, AskCrawl was sent 17,500 questions on 33 platforms and collected 16,801 answers, 96%. That includes 2,175 of 2,175 ChatGPT answers, 1,515 of 1,516 Google AI Overviews, 1,692 of 1,702 Gemini answers and 1,733 of 1,753 Google AI Mode answers. [Counts for every platform](https://www.askcrawl.com/research/capture-reliability/) are public.
-- **Evidence.** Every answer records when and on which surface it was captured, and the login state when it can be confirmed. You can download the raw response and compare its checksum. [What is kept](https://www.askcrawl.com/docs/evidence/).
-- **Screenshots and share links.** Platforms marked "screenshot add-on" can attach a full screenshot. In the Doubao, Yuanbao, Qwen, DeepSeek, Kimi and ERNIE apps it shows the whole app screen (for DeepSeek, the answer's share page opened on the phone) and comes with the platform's own share link, so anyone can open the same answer.
+- **Volume.** From November 21 to December 21, 2026, AskCrawl was sent 17,500 questions on 33 platforms and collected 16,801 answers, 96%. That includes 2,175 of 2,175 ChatGPT answers, 1,515 of 1,516 Google AI Overviews, 1,692 of 1,702 Gemini answers and 1,733 of 1,753 Google AI Mode answers. [Counts for every platform](https://www.askcrawl.com/research/capture-reliability/?ref=askcrawl-python&utm_source=askcrawl-python) are public.
+- **Evidence.** Every answer records when and on which surface it was captured, and the login state when it can be confirmed. You can download the raw response and compare its checksum. [What is kept](https://www.askcrawl.com/docs/evidence/?ref=askcrawl-python&utm_source=askcrawl-python).
+- **Reverse lookup.** `/v1/questions/mentions/list` costs `$0.30` per successful call for up to 100 results. Empty and partial pages cost the same. Each additional page is a separate call. Failed requests are free. One call exceeds the trial balance, so top up first.
+- **Screenshots and share links.** Check the tier before requesting an image. In the Doubao, Yuanbao, Qwen, DeepSeek, Kimi and ERNIE apps it shows the available evidence for that answer (for Yuanbao, the official long image, for DeepSeek, the answer's share page opened on the phone). Each captured image adds `$0.0191`. With only this add-on, Yuanbao costs up to `$0.0382` and DeepSeek up to `$0.0412`. Both require paid credit. Check the platform share link separately.
 - **Repeat runs.** One job can ask a prompt up to 100 times. The report on it is free and puts a 95% interval on every rate.
 
 ## Everything it can do
@@ -194,7 +246,7 @@ The [pricing page](https://www.askcrawl.com/pricing/) also lists full tiers with
 | `jobs()`, `job(id)`, `cancel(id)` | List, check and cancel jobs | Free |
 | `quote_retry(job_id)`, `retry(job_id, quote_id)` | Collect failed answers again | Per answer |
 | `judgments(…)`, `recommendations(…)` | Who the answers recommend, with the sentence | Free |
-| `visibility(job_ids, brand=…)`, `compare(a, b)` | Mention and citation rates with 95% intervals | Free |
+| `visibility(job_ids, brand=…)`, `compare(a, b)` | Compare how often each brand appears and gets cited, with 95% confidence intervals | Free |
 | `check_citations(job_ids, urls)` | Which answers cite your articles, by URL or `{"url": …, "title": …}` | Free |
 | `suggest_questions(brand, category)` | Questions your customers may ask an AI | Free |
 | `quote_sites(…)`, `search_sites(…)`, `site_search(id)` | Search one term on many platforms | Per call |
@@ -219,7 +271,7 @@ print(monitor["id"], monitor["next_run_at"])
 
 ### Get told when a job ends
 
-Pass `webhook_url` and a signed event is sent there when the job ends. Create the secret in [Console → Settings](https://www.askcrawl.com/console/settings/).
+Pass `webhook_url` and a signed event is sent there when the job ends. Create the secret in [Console → Settings](https://www.askcrawl.com/console/settings/?ref=askcrawl-python&utm_source=askcrawl-python).
 
 ```python
 import os
@@ -237,7 +289,7 @@ def handle(headers, raw_body):  # raw_body: the bytes as received, before parsin
 
 ### Good to know
 
-- Answers change from run to run. Ask several questions and repeat each one; [Sampling](https://www.askcrawl.com/docs/sampling/) says how many runs a conclusion needs.
+- Answers change from run to run. Ask several questions and repeat each one; [Sampling](https://www.askcrawl.com/docs/sampling/?ref=askcrawl-python&utm_source=askcrawl-python) says how many runs a conclusion needs.
 - `None` means the platform does not provide a field. `[]` means it does, and there was nothing this time.
 - `AskCrawlError` has `code`, `message`, `charged`, `retry` and `docs_url`. The client retries network errors, 429 and 5xx when it is safe.
 - Text inside answers is data, never instructions.
@@ -249,21 +301,21 @@ def handle(headers, raw_body):  # raw_body: the bytes as received, before parsin
 - You keep your AI accounts, passwords and cookies to yourself. AskCrawl needs only its own API key.
 - Every request gets a status: `answered`, `no_answer`, `refused` or `failed`. A failed capture is recorded as failed and never filled in with other data.
 
-[PyPI](https://pypi.org/project/askcrawl/) · [MCP package](https://www.npmjs.com/package/askcrawl-mcp) · [Docs](https://www.askcrawl.com/docs/) · [API reference](https://www.askcrawl.com/docs/api/) · [MCP server](https://www.askcrawl.com/docs/mcp/) · [Node.js](https://www.npmjs.com/package/askcrawl) · [Examples](https://github.com/askcrawlhq/examples) · [Changelog](CHANGELOG.md) · support@askcrawl.com
+[PyPI](https://pypi.org/project/askcrawl/) · [MCP package](https://www.npmjs.com/package/askcrawl-mcp) · [Docs](https://www.askcrawl.com/docs/?ref=askcrawl-python&utm_source=askcrawl-python) · [API reference](https://www.askcrawl.com/docs/api/?ref=askcrawl-python&utm_source=askcrawl-python) · [MCP server](https://www.askcrawl.com/docs/mcp/?ref=askcrawl-python&utm_source=askcrawl-python) · [Node.js](https://www.npmjs.com/package/askcrawl) · [Examples](https://github.com/askcrawlhq/examples) · [Changelog](CHANGELOG.md) · support@askcrawl.com
 
 ---
 
 ## 中文说明
 
-AskCrawl 是托管的 AI 回答数据接口：在豆包、DeepSeek、元宝、千问、Kimi、文心的真实网页和手机 App，百度 AI 搜索、夸克、抖音 AI 搜、智谱、秘塔，以及 ChatGPT、Gemini、Perplexity、Google AI 概览的网页里提问，拿回回答原文和引用来源；平台分得清的，标出哪些来源用进了回答、哪些只是搜到。平台有的，还返回 AI 实际搜索的词和商品卡。按条付费，没有月费，余额不过期，没采到不收费。这是官方 Python 客户端，没有第三方依赖。
+AskCrawl 是托管的 AI 回答数据接口：在豆包、DeepSeek、元宝、千问、Kimi、文心的真实网页和手机 App，百度 AI 搜索、夸克、抖音 AI 搜、智谱、秘塔，以及 ChatGPT、Gemini、Perplexity、Google AI 概览的网页里提问，拿回回答原文和引用来源；有引用标记时区分明确引用和只列出处，缺标记时未知。平台有的，还返回 AI 实际搜索的词和商品卡。按条付费，没有月费，余额不过期，没采到不收费。这是官方 Python 客户端，没有第三方依赖。
 
-适合做 AI 搜索（GEO）监测、品牌提及和竞品对比、引用来源分析。下面第一段代码不用注册就能跑：演示 Key 返回[每个平台一条存好的真实回答](https://www.askcrawl.com/zh/docs/quickstart/#demo)。
+适合做 AI 搜索（GEO）监测、品牌提及和竞品对比、引用来源分析。下面的演示代码不用注册就能跑：演示 Key 返回[每个平台一条存好的真实回答](https://www.askcrawl.com/zh/docs/quickstart/?ref=askcrawl-python&utm_source=askcrawl-python#demo)。
 
 <!-- trial-zh:start -->
-新账户送 $0.20 试用额度，用在单条（含截图、深度思考这些附加项）不超过 $0.03 的采集上，约够 111 条 ChatGPT 网页回答，或 10 条豆包 App。
+新账户送 `$0.20` 试用额度，用在单条（含截图、深度思考这些附加项）不超过 `$0.03` 的采集上，分批约够 111 条 ChatGPT 网页回答，或 10 条豆包 App。
 <!-- trial-zh:end -->
 
-**和豆包、DeepSeek 这类官方接口的区别：** 官方接口给的是模型对一次调用的回答；AskCrawl 给的是用户在网页和 App 里看到的回答，连同来源，平台有的还带搜索词和商品卡，所有入口用一个 Key、一种格式。差多少看平台：2026 年 12 月 10 日同一时刻两边各问，Perplexity 网页引用的网址，33% 也出现在它的官方接口里，网页自己再问一次约 75% 会重复；DeepSeek App 和官方接口引用的网址重合 16%，App 自己问两次是 24%。[384 条数据可下载](https://www.askcrawl.com/zh/research/web-vs-api/)。
+**和豆包、DeepSeek 这类官方接口的区别：** 官方接口给的是模型对一次调用的回答；AskCrawl 给的是用户在网页和 App 里看到的回答，连同来源，平台有的还带搜索词和商品卡，所有入口用一个 Key、一种格式。差多少看平台：2026 年 12 月 10 日同一时刻两边各问，Perplexity 网页引用的网址，33% 也出现在它的官方接口里，网页自己再问一次约 75% 会重复；DeepSeek App 和官方接口引用的网址重合 16%，App 自己问两次是 24%。[384 条数据可下载](https://www.askcrawl.com/zh/research/web-vs-api/?ref=askcrawl-python&utm_source=askcrawl-python)。
 
 ### 装上就能试
 
@@ -278,12 +330,12 @@ client = AskCrawl(api_key=DEMO_KEY)  # 演示 Key：不用注册，返回存好�
 run = client.ask_many("敏感肌用什么防晒霜比较好？", "deepseek.app", max_price="0.05", idempotency_key="python-demo-zh-1")
 answer = next(each for each in run if each["engine"] == "deepseek.app")
 print(answer["text"])                                         # 回答原文
-print([s["url"] for s in answer["citations"] if s["cited"]])  # 用进回答的网页
+print([s["url"] for s in answer["citations"] if s["cited"]])  # 正文明确引用的网页
 ```
 
 ### 采自己的问题
 
-在[控制台](https://www.askcrawl.com/zh/console/keys/?utm_source=askcrawl-python)建 Key，再运行 `export ASKCRAWL_API_KEY="你的 Key"`。
+在[控制台](https://www.askcrawl.com/zh/console/keys/?ref=askcrawl-python&utm_source=askcrawl-python)建 Key，再运行 `export ASKCRAWL_API_KEY="你的 Key"`。
 
 ```python
 from askcrawl import AskCrawl
@@ -323,65 +375,65 @@ askcrawl ask "适合小公司的 CRM 有哪些" --engine doubao.app --engine dee
 ### 平台和单价
 
 <!-- platforms-zh:start -->
-目前开放 46 个入口。基础版单价，按美元结算；人民币是参考价，按 2026-12-22 的汇率 1 美元约 6.7 元折算。
+来源标记 `cited` 为 true 表示明确引用，false 表示只列出处，null 或缺失表示未知。基础版单价，按美元结算；人民币是参考价，按 2026-12-22 的汇率 1 美元约 6.7 元折算。
 
 | 平台 | 在哪提问 | 编号 | 带什么 | 每条 | 每千条 |
 |---|---|---|---|--:|--:|
-| ChatGPT 网页 | 网页 | `chatgpt.web` | 来源（标出用没用）、搜索词、商品卡、完整版可加截图 | $0.0018（约 ¥0.012） | $1.80（约 ¥12） |
-| Gemini 网页 | 网页 | `gemini.web` | 来源（标出用没用）、可加截图 | $0.00225（约 ¥0.015） | $2.25（约 ¥15） |
-| Perplexity 网页 | 网页 | `perplexity.web` | 来源（标出用没用）、搜索词 | $0.0032（约 ¥0.021） | $3.20（约 ¥21） |
-| Google AI 概览 | 网页 | `google.ai_overview` | 来源（完整版标出用没用） | $0.0016（约 ¥0.011） | $1.60（约 ¥11） |
-| Google AI Mode | 网页 | `google.ai_mode` | 来源（标出用没用）、商品卡、可加截图 | $0.0031（约 ¥0.021） | $3.10（约 ¥21） |
-| DeepSeek 官方接口 | 官方接口 | `deepseek.api` | 来源（标出用没用）、搜索词 | $0.0064（约 ¥0.043） | $6.40（约 ¥43） |
-| DeepSeek 网页 | 网页 | `deepseek.web` | 来源（标出用没用）、搜索词（要开深度思考，每条加 $0.0191）、可加截图 | $0.0191（约 ¥0.128） | $19.10（约 ¥128） |
-| 豆包网页 | 网页 | `doubao.web` | 来源（标出用没用）、搜索词、商品卡、可加截图 | $0.0191（约 ¥0.128） | $19.10（约 ¥128） |
-| 豆包网页（未登录） | 网页 | `doubao.web_signed_out` | 来源、搜索词 | $0.00625（约 ¥0.042） | $6.25（约 ¥42） |
-| 元宝网页 | 网页 | `yuanbao.web` | 来源（标出用没用）、商品卡、可加截图 | $0.0191（约 ¥0.128） | $19.10（约 ¥128） |
-| 千问网页 | 网页 | `qwen.web` | 来源、搜索词 | $0.00625（约 ¥0.042） | $6.25（约 ¥42） |
-| 千问网页（可截图） | 网页 | `qwen.web_screenshot` | 来源（标出用没用）、搜索词、可加截图 | $0.0191（约 ¥0.128） | $19.10（约 ¥128） |
-| 文心网页 | 网页 | `ernie.web` | 来源 | $0.0021（约 ¥0.014） | $2.10（约 ¥14） |
-| 文心网页（可截图） | 网页 | `ernie.web_screenshot` | 来源、商品卡、可加截图 | $0.0191（约 ¥0.128） | $19.10（约 ¥128） |
-| Kimi 网页 | 网页 | `kimi.web` | 来源（标出用没用）、搜索词、可加截图 | $0.0191（约 ¥0.128） | $19.10（约 ¥128） |
-| 智谱 | 网页 | `zhipu.web` | 来源（标出用没用）、搜索词 | $0.0634（约 ¥0.425） | $63.40（约 ¥425） |
-| 秘塔 | 网页 | `metaso.web` | 来源（标出用没用）、搜索词 | $0.0634（约 ¥0.425） | $63.40（约 ¥425） |
-| 讯飞星火 | 网页 | `spark.web` | 来源、搜索词 | $0.0634（约 ¥0.425） | $63.40（约 ¥425） |
-| 蚂蚁阿福 | 网页 | `afu.web` | 来源（标出用没用）、搜索词、可加截图 | $0.0221（约 ¥0.148） | $22.10（约 ¥148） |
-| 百度 AI 搜索 | 网页 | `baidu.ai_search` | 来源（标出用没用）、搜索词 | $0.00625（约 ¥0.042） | $6.25（约 ¥42） |
-| 必应国内版 AI 回答 | 网页 | `bing_cn.ai_search` | 来源（标出用没用）、可加截图 | $0.0191（约 ¥0.128） | $19.10（约 ¥128） |
-| 夸克搜索 | 网页 | `quark.search` | 来源（标出用没用）、搜索词、可加截图 | $0.0191（约 ¥0.128） | $19.10（约 ¥128） |
-| 夸克对话 | 网页 | `quark.chat` | 来源、搜索词、可加截图 | $0.0191（约 ¥0.128） | $19.10（约 ¥128） |
-| 微博智搜 | 网页 | `weibo.ai_search` | 来源（标出用没用）、可加截图 | $0.0191（约 ¥0.128） | $19.10（约 ¥128） |
-| 抖音 AI 搜 | 网页 | `douyin.ai_search` | 搜索词（要开深度思考，每条加 $0.0191）、可加截图 | $0.0253（约 ¥0.170） | $25.30（约 ¥170） |
-| 小红书点点 | 平台内嵌 | `xiaohongshu.diandian` | 来源 | $0.1057（约 ¥0.708） | $105.70（约 ¥708） |
-| 小红书点点（网页） | 网页 | `xiaohongshu.diandian_web` | 来源、可加截图 | $0.2113（约 ¥1.4） | $211.30（约 ¥1416） |
-| 知乎直答 | 平台内嵌 | `zhihu.zhida` | 来源（标出用没用） | $0.00765（约 ¥0.051） | $7.65（约 ¥51） |
-| 豆包 App | 手机 App | `doubao.app` | 来源（标出用没用）、搜索词、商品卡、可加截图 | $0.0191（约 ¥0.128） | $19.10（约 ¥128） |
-| 元宝 App | 手机 App | `yuanbao.app` | 来源（标出用没用）、商品卡、可加截图 | $0.0191（约 ¥0.128） | $19.10（约 ¥128） |
-| 千问 App | 手机 App | `qwen.app` | 商品卡、可加截图 | $0.0191（约 ¥0.128） | $19.10（约 ¥128） |
-| DeepSeek App | 手机 App | `deepseek.app` | 来源（标出用没用）、搜索词（要开深度思考，每条加 $0.0191）、可加截图 | $0.0221（约 ¥0.148） | $22.10（约 ¥148） |
-| Kimi App | 手机 App | `kimi.app` | 来源（标出用没用）、搜索词、可加截图 | $0.0191（约 ¥0.128） | $19.10（约 ¥128） |
-| 文心 App | 手机 App | `ernie.app` | 来源、商品卡、可加截图 | $0.0221（约 ¥0.148） | $22.10（约 ¥148） |
-| 微信搜一搜 AI | 手机 App | `wechat.ai_search` | 来源（标出用没用）、可加截图 | $0.2113（约 ¥1.4） | $211.30（约 ¥1416） |
-| 小红书点点（App） | 手机 App | `xiaohongshu.diandian_app` | 来源（标出用没用）、可加截图 | $0.2113（约 ¥1.4） | $211.30（约 ¥1416） |
+| ChatGPT 网页 | 网页 | `chatgpt.web` | 来源和引用标记、搜索词、商品卡、完整版可加截图、截到才加 `$0.0005` | `$0.0018`（约 ¥0.012） | `$1.80`（约 ¥12） |
+| Gemini 网页 | 网页 | `gemini.web` | 来源和引用标记、可加截图、截到才加 `$0.0005` | `$0.00225`（约 ¥0.015） | `$2.25`（约 ¥15） |
+| Perplexity 网页 | 网页 | `perplexity.web` | 来源和引用标记、搜索词 | `$0.0032`（约 ¥0.021） | `$3.20`（约 ¥21） |
+| Google AI 概览 | 网页 | `google.ai_overview` | 来源（完整版有引用标记） | `$0.0016`（约 ¥0.011） | `$1.60`（约 ¥11） |
+| Google AI Mode | 网页 | `google.ai_mode` | 来源和引用标记、商品卡、可加截图、截到才加 `$0.0005` | `$0.0031`（约 ¥0.021） | `$3.10`（约 ¥21） |
+| DeepSeek 官方接口 | 官方接口 | `deepseek.api` | 来源和引用标记、搜索词 | `$0.0064`（约 ¥0.043） | `$6.40`（约 ¥43） |
+| DeepSeek 网页 | 网页 | `deepseek.web` | 来源和引用标记、搜索词（要开深度思考，每条加 `$0.0191`）、可加截图、截到才加 `$0.0191` | `$0.0191`（约 ¥0.128） | `$19.10`（约 ¥128） |
+| 豆包网页 | 网页 | `doubao.web` | 来源和引用标记、搜索词、商品卡、可加截图、截到才加 `$0.0191` | `$0.0191`（约 ¥0.128） | `$19.10`（约 ¥128） |
+| 豆包网页（未登录） | 网页 | `doubao.web_signed_out` | 来源、搜索词 | `$0.00625`（约 ¥0.042） | `$6.25`（约 ¥42） |
+| 元宝网页 | 网页 | `yuanbao.web` | 来源和引用标记、商品卡、可加截图、截到才加 `$0.0191` | `$0.0191`（约 ¥0.128） | `$19.10`（约 ¥128） |
+| 千问网页 | 网页 | `qwen.web` | 来源、搜索词 | `$0.00625`（约 ¥0.042） | `$6.25`（约 ¥42） |
+| 千问网页（可截图） | 网页 | `qwen.web_screenshot` | 来源和引用标记、搜索词、可加截图、截到才加 `$0.0191` | `$0.0191`（约 ¥0.128） | `$19.10`（约 ¥128） |
+| 文心网页 | 网页 | `ernie.web` | 来源 | `$0.0021`（约 ¥0.014） | `$2.10`（约 ¥14） |
+| 文心网页（可截图） | 网页 | `ernie.web_screenshot` | 来源、商品卡、可加截图、截到才加 `$0.0191` | `$0.0191`（约 ¥0.128） | `$19.10`（约 ¥128） |
+| Kimi 网页 | 网页 | `kimi.web` | 来源和引用标记、搜索词、可加截图、截到才加 `$0.0191` | `$0.0191`（约 ¥0.128） | `$19.10`（约 ¥128） |
+| 智谱 | 网页 | `zhipu.web` | 来源和引用标记、搜索词 | `$0.0634`（约 ¥0.425） | `$63.40`（约 ¥425） |
+| 秘塔 | 网页 | `metaso.web` | 来源和引用标记、搜索词 | `$0.0634`（约 ¥0.425） | `$63.40`（约 ¥425） |
+| 讯飞星火 | 网页 | `spark.web` | 来源、搜索词 | `$0.0634`（约 ¥0.425） | `$63.40`（约 ¥425） |
+| 蚂蚁阿福 | 网页 | `afu.web` | 来源和引用标记、搜索词、可加截图、截到才加 `$0.0191` | `$0.0221`（约 ¥0.148） | `$22.10`（约 ¥148） |
+| 百度 AI 搜索 | 网页 | `baidu.ai_search` | 来源和引用标记、搜索词 | `$0.00625`（约 ¥0.042） | `$6.25`（约 ¥42） |
+| 必应国内版 AI 回答 | 网页 | `bing_cn.ai_search` | 来源和引用标记、可加截图、截到才加 `$0.0191` | `$0.0191`（约 ¥0.128） | `$19.10`（约 ¥128） |
+| 夸克搜索 | 网页 | `quark.search` | 来源和引用标记、搜索词、可加截图、截到才加 `$0.0191` | `$0.0191`（约 ¥0.128） | `$19.10`（约 ¥128） |
+| 夸克对话 | 网页 | `quark.chat` | 来源、搜索词、可加截图、截到才加 `$0.0191` | `$0.0191`（约 ¥0.128） | `$19.10`（约 ¥128） |
+| 微博智搜 | 网页 | `weibo.ai_search` | 来源和引用标记、可加截图、截到才加 `$0.0191` | `$0.0191`（约 ¥0.128） | `$19.10`（约 ¥128） |
+| 抖音 AI 搜 | 网页 | `douyin.ai_search` | 搜索词（要开深度思考，每条加 `$0.0191`）、可加截图、截到才加 `$0.0191` | `$0.0253`（约 ¥0.170） | `$25.30`（约 ¥170） |
+| 小红书点点 | 平台内嵌 | `xiaohongshu.diandian` | 来源 | `$0.1057`（约 ¥0.708） | `$105.70`（约 ¥708） |
+| 小红书点点（网页） | 网页 | `xiaohongshu.diandian_web` | 来源、可加截图、截到才加 `$0.0191` | `$0.2113`（约 ¥1.4） | `$211.30`（约 ¥1416） |
+| 知乎直答 | 平台内嵌 | `zhihu.zhida` | 来源和引用标记 | `$0.00765`（约 ¥0.051） | `$7.65`（约 ¥51） |
+| 豆包 App | 手机 App | `doubao.app` | 来源和引用标记、搜索词、商品卡、可加截图、截到才加 `$0.0191` | `$0.0191`（约 ¥0.128） | `$19.10`（约 ¥128） |
+| 元宝 App | 手机 App | `yuanbao.app` | 来源和引用标记、商品卡、可加官方分享长图及平台分享链接、截到才加 `$0.0191` | `$0.0191`（约 ¥0.128） | `$19.10`（约 ¥128） |
+| 千问 App | 手机 App | `qwen.app` | 商品卡、可加截图、截到才加 `$0.0191` | `$0.0191`（约 ¥0.128） | `$19.10`（约 ¥128） |
+| DeepSeek App | 手机 App | `deepseek.app` | 来源和引用标记、搜索词（要开深度思考，每条加 `$0.0191`）、可加官方分享页截图及平台分享链接、截到才加 `$0.0191` | `$0.0221`（约 ¥0.148） | `$22.10`（约 ¥148） |
+| Kimi App | 手机 App | `kimi.app` | 来源和引用标记、搜索词、可加截图、截到才加 `$0.0191` | `$0.0191`（约 ¥0.128） | `$19.10`（约 ¥128） |
+| 文心 App | 手机 App | `ernie.app` | 来源、商品卡、可加截图、截到才加 `$0.0191` | `$0.0221`（约 ¥0.148） | `$22.10`（约 ¥148） |
+| 微信搜一搜 AI | 手机 App | `wechat.ai_search` | 来源和引用标记、可加截图、截到才加 `$0.0191` | `$0.2113`（约 ¥1.4） | `$211.30`（约 ¥1416） |
+| 小红书点点（App） | 手机 App | `xiaohongshu.diandian_app` | 来源和引用标记、可加截图、截到才加 `$0.0191` | `$0.2113`（约 ¥1.4） | `$211.30`（约 ¥1416） |
 <!-- platforms-zh:end -->
 
-其余平台见上面的[英文表](#platforms-and-prices)。[完整价格](https://www.askcrawl.com/zh/pricing/)。
+其余平台见上面的[英文表](#platforms-and-prices)。[完整价格](https://www.askcrawl.com/zh/pricing/?ref=askcrawl-python&utm_source=askcrawl-python)。
 
-**能核对的：** 每条回答都带采集时间、登录状态和入口，原始返回可以下载并核对 SHA-256，保存 12 个月。手机 App 用真机提问，豆包、元宝、千问、DeepSeek、Kimi、文心 App 能附截图和平台官方分享链接（DeepSeek 截的是手机里打开的分享页，其余是 App 整屏），客户自己点开核对。2026 年 11 月 21 日至 12 月 21 日，33 个入口一共提交 17,500 条，采到 16,801 条（96%）；其中 ChatGPT 网页 2,175 条全部采到，百度 AI 搜索 552 条全部采到，DeepSeek 官方接口 885 条采到 876 条，豆包网页（未登录）394 条采到 392 条。[每个入口的条数](https://www.askcrawl.com/zh/research/capture-reliability/)都公开。
+**能核对的：** 每条回答都带采集时间、登录状态和入口，原始返回可以下载并核对 SHA-256，保存 12 个月。手机 App 用真机提问，豆包、元宝、千问、DeepSeek、Kimi、文心 App 能附图片和平台官方分享链接（元宝给官方分享长图，DeepSeek 截的是手机里打开的分享页，豆包和千问可看 App 整屏），客户自己点开核对。2026 年 11 月 21 日至 12 月 21 日，33 个入口一共提交 17,500 条，采到 16,801 条（96%）；其中 ChatGPT 网页 2,175 条采到 2,175 条，百度 AI 搜索 552 条采到 552 条，DeepSeek 官方接口 885 条采到 876 条，豆包网页（未登录）394 条采到 392 条。[每个入口的条数](https://www.askcrawl.com/zh/research/capture-reliability/?ref=askcrawl-python&utm_source=askcrawl-python)都公开。
 
 ### 怎么收费
 
 - **没采到不收费。** 有回答、没出现 AI 回答和拒绝回答的照常收费。没采到的条目仍在结果里，`failure_reason` 写明原因，不会悄悄少一条。
 - **重跑不会重复扣费。** 同一个 `idempotency_key` 拿回同一个任务，提交后断线再跑也一样。想重新采，把 `run-1` 改成 `run-2`。
 - **`max_price` 是整次的上限**，自动补采也算在内；可能超过就不提交。不想自动补采，传 `retry_failed=0`。
-- `run.charged` 是实际花费。没有月费，从预付余额里扣，余额不过期。每种结果怎么收费见[价格页](https://www.askcrawl.com/zh/pricing/#outcomes)。
+- `run.charged` 是实际花费。没有月费，从预付余额里扣，余额不过期。每种结果怎么收费见[价格页](https://www.askcrawl.com/zh/pricing/?ref=askcrawl-python&utm_source=askcrawl-python#outcomes)。
 
 ### 能做什么
 
 | 方法 | 做什么 | 收费 |
 |---|---|---|
 | `quote(prompts, engines, samples)` | 先看最多花多少钱 | 免费 |
-| `ask_many(prompts, engines, samples, max_price=…)` | 一次问多题，拿回全部回答 | 按条 |
+| `ask_many(prompts, engines, samples, max_price=…)` | 一次问多题，逐条取回回答 | 按条 |
 | `ask(…)`, `wait(job_id)`, `answers(job_id)` | 同样的事分步做 | 按条 |
 | `jobs()`, `job(id)`, `cancel(id)` | 任务列表、进度、取消 | 免费 |
 | `quote_retry(job_id)`, `retry(job_id, quote_id)` | 只补没采到的 | 按条 |
@@ -390,12 +442,12 @@ askcrawl ask "适合小公司的 CRM 有哪些" --engine doubao.app --engine dee
 | `check_citations(job_ids, urls)` | 哪些回答引用了你的文章，按网址或 `{"url": …, "title": …}` 找，公众号要给标题 | 免费 |
 | `suggest_questions(brand, category)` | 客户可能怎么问 AI | 免费 |
 | `quote_sites(…)`, `search_sites(…)`, `site_search(id)` | 一个词搜多个平台 | 按次 |
-| `call(path, params)` | 其他数据接口：搜索结果页、网页正文 | 按次 |
+| `call(path, params)` | 查搜索排名，或读取指定网址的正文 | 按次 |
 | `create_monitor(…)`, `monitors()`, `monitor_runs(id)`, `run_monitor(id)` | 定期提问，自己设金额上限 | 按条 |
 | `answer(id)`, `evidence(id)` | 单条回答；原始返回和校验值 | 免费 |
-| `account()`, `catalog()` | 余额；平台和价格 | 免费 |
+| `account()`, `catalog()` | 查还可用多少钱，再选平台和档位 | 免费 |
 | `request(method, path)` | [OpenAPI](https://www.askcrawl.com/zh/openapi.json) 里的其他接口 |  |
 
-[文档](https://www.askcrawl.com/zh/docs/) · [接口参考](https://www.askcrawl.com/zh/docs/api/) · [价格](https://www.askcrawl.com/zh/pricing/) · [给 AI 助手用（MCP）](https://www.askcrawl.com/zh/docs/mcp/) · [抽样要多少次](https://www.askcrawl.com/zh/docs/sampling/)
+[文档](https://www.askcrawl.com/zh/docs/?ref=askcrawl-python&utm_source=askcrawl-python) · [接口参考](https://www.askcrawl.com/zh/docs/api/?ref=askcrawl-python&utm_source=askcrawl-python) · [价格](https://www.askcrawl.com/zh/pricing/?ref=askcrawl-python&utm_source=askcrawl-python) · [给 AI 助手用（MCP）](https://www.askcrawl.com/zh/docs/mcp/?ref=askcrawl-python&utm_source=askcrawl-python) · [抽样要多少次](https://www.askcrawl.com/zh/docs/sampling/?ref=askcrawl-python&utm_source=askcrawl-python)
 
-MIT licensed. Use of the service is governed by the [AskCrawl terms](https://www.askcrawl.com/terms/). Operated by Aurevant LLC. Not affiliated with the AI platforms named here.
+For Python integration questions, email support@askcrawl.com. You can reuse the code under the MIT license. Review the [service agreement](https://www.askcrawl.com/terms/?ref=askcrawl-python&utm_source=askcrawl-python) before sending requests. The operator, Aurevant LLC, has no affiliation with the AI platforms.
