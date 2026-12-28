@@ -1,7 +1,7 @@
 # askcrawl
 
 <!-- fees:start -->
-用 AskCrawl 托管 API `POST /v1/answers` 批量取手机 App 回答，基础版豆包（`doubao.app`）和千问（`qwen.app`）每条 `$0.0191`，DeepSeek（`deepseek.app`）每条 `$0.0221`。豆包和 DeepSeek 可带来源和引用标记。千问用 `qwen.web` 查来源，只算列出，不算明引。
+用 AskCrawl 托管 API `POST /v1/answers` 批量取手机 App 回答，基础版豆包（`doubao.app`）和千问（`qwen.app`）每条 `$0.0191`，DeepSeek（`deepseek.app`）每条 `$0.0221`。千问 App 查资料可列来源和 `cited`，购物可带淘宝商品卡。豆包和 DeepSeek 可列来源。
 
 失败（failed）免费，拒答（refused）和无回答（no_answer）收费。新户送 `$0.20`，试用含附加项每条最多 `$0.03`，同时未结最多 100 条。`$10` 起充。
 <!-- fees:end -->
@@ -25,7 +25,7 @@ for a in run:
 
 看 `judgments` 的 `judgment.recommendation`。`recommended` 推荐，`mentioned` 只提到，`not_recommended` 劝退。
 
-上例把千问换成元宝（`yuanbao.app`）。演示里只有元宝答的是耳机题，豆包和 DeepSeek 分别答跑鞋和防晒题。看 `prompt` 核对原题。
+上例用元宝（`yuanbao.app`）、豆包和 DeepSeek 的固定样例，原题分别是耳机、跑鞋和防晒。看 `prompt` 核对原题。用自己的 Key 问千问 App（`qwen.app`）时，分别看 `citations` 和 `products`，一条回答可能同时有来源和商品卡。
 
 SDK 提交后自动等待并取回答，来源可能为空。直接调 API 时，用 `GET /v1/jobs/{id}` 查进度，结束后用 `GET /v1/answers?job_id={id}` 分页取回答。
 
@@ -163,6 +163,8 @@ How much the surface matters depends on the platform. On December 10, 2026 we se
 
 ## Platforms and prices
 
+Qwen App (`qwen.app`) may list sources with `cited` flags for research questions and show Taobao product cards for shopping questions. Check `citations` and `products` separately. An answer can contain both.
+
 <!-- platforms:start -->
 Basic prices. For each source, `cited: true` means explicitly cited, `false` means listed only and `null` or absent means unknown.
 
@@ -207,7 +209,7 @@ Basic prices. For each source, `cited: true` means explicitly cited, `false` mea
 | Zhihu Zhida | built into the platform | `zhihu.zhida` | sources with citation flags | `$0.00765` | `$7.65` |
 | Doubao App | mobile app | `doubao.app` | sources with citation flags, searches, product cards, screenshot add-on, `$0.0191` extra only if captured | `$0.0191` | `$19.10` |
 | Tencent Yuanbao App | mobile app | `yuanbao.app` | sources with citation flags, product cards, optional official share image and link, `$0.0191` extra only if captured | `$0.0191` | `$19.10` |
-| Qwen App | mobile app | `qwen.app` | product cards, screenshot add-on, `$0.0191` extra only if captured | `$0.0191` | `$19.10` |
+| Qwen App | mobile app | `qwen.app` | sources with citation flags, product cards, screenshot add-on, `$0.0191` extra only if captured | `$0.0191` | `$19.10` |
 | DeepSeek App | mobile app | `deepseek.app` | sources with citation flags, searches (with thinking mode, `$0.0191` extra), optional screenshot of the official share page and its link, `$0.0191` extra only if captured | `$0.0221` | `$22.10` |
 | Kimi App | mobile app | `kimi.app` | sources with citation flags, searches, screenshot add-on, `$0.0191` extra only if captured | `$0.0191` | `$19.10` |
 | ERNIE (Wenxin) App | mobile app | `ernie.app` | sources, product cards, screenshot add-on, `$0.0191` extra only if captured | `$0.0221` | `$22.10` |
@@ -366,7 +368,7 @@ askcrawl ask "适合小公司的 CRM 有哪些" --engine doubao.app --engine dee
 
 ### 豆包 App、元宝 App、千问 App 回答里的商品卡能拿到吗？
 
-能。AskCrawl 的 `doubao.app`、`yuanbao.app`、`qwen.app` 返回回答里的商品卡，字段是 `products`：商品名、价格、店铺和链接，平台给了什么就有什么。
+能。豆包、元宝和千问 App 的回答带商品卡时，AskCrawl 会在 `products` 里返回平台给出的商品名、价格、店铺和链接。
 
 ### 一个接口能同时看 ChatGPT、Gemini 和豆包、DeepSeek 吗？
 
@@ -409,7 +411,7 @@ askcrawl ask "适合小公司的 CRM 有哪些" --engine doubao.app --engine dee
 | 知乎直答 | 平台内嵌 | `zhihu.zhida` | 来源和引用标记 | `$0.00765`（约 ¥0.051） | `$7.65`（约 ¥51） |
 | 豆包 App | 手机 App | `doubao.app` | 来源和引用标记、搜索词、商品卡、可加截图、截到才加 `$0.0191` | `$0.0191`（约 ¥0.128） | `$19.10`（约 ¥128） |
 | 元宝 App | 手机 App | `yuanbao.app` | 来源和引用标记、商品卡、可加官方分享长图及平台分享链接、截到才加 `$0.0191` | `$0.0191`（约 ¥0.128） | `$19.10`（约 ¥128） |
-| 千问 App | 手机 App | `qwen.app` | 商品卡、可加截图、截到才加 `$0.0191` | `$0.0191`（约 ¥0.128） | `$19.10`（约 ¥128） |
+| 千问 App | 手机 App | `qwen.app` | 来源和引用标记、商品卡、可加截图、截到才加 `$0.0191` | `$0.0191`（约 ¥0.128） | `$19.10`（约 ¥128） |
 | DeepSeek App | 手机 App | `deepseek.app` | 来源和引用标记、搜索词（要开深度思考，每条加 `$0.0191`）、可加官方分享页截图及平台分享链接、截到才加 `$0.0191` | `$0.0221`（约 ¥0.148） | `$22.10`（约 ¥148） |
 | Kimi App | 手机 App | `kimi.app` | 来源和引用标记、搜索词、可加截图、截到才加 `$0.0191` | `$0.0191`（约 ¥0.128） | `$19.10`（约 ¥128） |
 | 文心 App | 手机 App | `ernie.app` | 来源、商品卡、可加截图、截到才加 `$0.0191` | `$0.0221`（约 ¥0.148） | `$22.10`（约 ¥148） |

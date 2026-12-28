@@ -60,13 +60,13 @@ jobs:
           ref: ${{ github.sha }}
           fetch-depth: 2
           persist-credentials: false
-      - name: Bind the parent tree and only the reviewed workflow replacement
+      - name: Check the previous main and the two reviewed changes
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           test "$(git show -s --format=%P HEAD)" = "$(git rev-parse HEAD^)"
-          test "$(git rev-parse HEAD^:)" = 82c124304c3ff060b38b20cfc099afe0e13b10d9
-          test "$(git diff --name-status HEAD^ HEAD)" = $'M\t.github/workflows/publish.yml'
+          test "$(git rev-parse HEAD^)" = 4a64e242f5228054c2960f4326b4cafb8f90c640
+          test "$(git diff --name-status HEAD^ HEAD)" = $'M\t.github/workflows/publish.yml\nM\tREADME.md'
           test "$(git ls-tree HEAD .github/workflows/publish.yml | cut -d' ' -f1)" = 100644
           test -z "$(git status --porcelain --untracked-files=all)"
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
