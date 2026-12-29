@@ -78,6 +78,17 @@ askcrawl batch 题.csv --engines doubao.app,deepseek.app --samples 3
 askcrawl batch 题.csv --engines doubao.app,deepseek.app --samples 3 --max-spend 20
 ```
 
+**按省份采集，附上截图（0.5.1 起）**
+
+```bash
+askcrawl batch 题.csv --engines deepseek.web --region 广东 --screenshot
+askcrawl ask "广东有哪些适合周末徒步的地方？" --engine deepseek.web --region 广东 --screenshot --quote
+```
+
+两条都只报价，总价已含截图，另列截图最多花多少。确认后，整表加 `--max-spend` 和预算上限，单题去掉 `--quote`。多选的入口要都支持这些设置。续跑用 `askcrawl batch 结果文件夹`，有未提交的题再加 `--max-spend`。续跑和 `again` 沿用原设置。改设置会另算一批。
+
+`answers.csv` 和 `ask --csv` 里，`screenshot_url` 是 15 分钟内有效的下载链接，过期后运行 `askcrawl batch 结果文件夹` 可以刷新。`share_url` 是平台的分享链接，`actual_country` 和 `actual_region` 是能确认的实际地区。拿不到的留空。
+
 - **断了接着跑。** 断网、关掉、死机以后，再运行同一条命令就行。提交过的不会再提交，也不会重复收费。进度存在结果文件夹里，别删。真丢了，表没改过、还是同一个账户，再跑也取回原来的回答，不重复收费；只有超过 200 条、又刚从试用转为付费时例外。
 - **不用自己拆单。** 按每单上限自动分，一单只装一个客户的题。同一道题写了多行，合并成重复次数并告诉你。
 - **只补没采到的。** 没采到的不收费，会自动补一次。拒答和没出现 AI 回答的照常收费，不自动补，单独列出来。
@@ -208,7 +219,18 @@ askcrawl again FOLDER
 
 The first command only quotes, for free. The second runs the batch, or submits nothing if it could cost more than `$20`. The third asks the same batch again and compares it with last time.
 
-It splits the table into jobs, waits, collects failed answers once more and writes answers, sources, gaps and the cost per client to a folder. If it stops halfway, run the same command again: it goes on where it stopped and is not charged twice, so keep the folder. A change to the questions, their order, the client names, the platforms or the samples makes a new batch, paid in full. If the table was already run with the same platforms and samples, the command stops and says so, and `--out NEW_FOLDER` starts the new batch anyway. `again` shows which questions changed who they recommend, which pages were used in each run, and which changes have too few samples to tell. In code, use `client.batch("questions.csv", ["doubao.app", "deepseek.app"], 3, max_spend=20)` and `client.again(folder)`.
+**Quote screenshots for a specific province (0.5.1+)**
+
+```bash
+askcrawl batch questions.csv --engines deepseek.web --region 广东 --screenshot
+askcrawl ask "Where can I hike in Guangdong?" --engine deepseek.web --region 广东 --screenshot --quote
+```
+
+Both commands give a free quote. The total includes screenshots and shows their maximum cost separately. Use the short Chinese province name (广东 for Guangdong). Every selected surface must support the options. Add `--max-spend` with a budget to run the table, or remove `--quote` to run the single question. Resume with `askcrawl batch FOLDER` and add `--max-spend` for unsent jobs. Resuming and `again` reuse your settings. Changing them starts a separate batch.
+
+In `answers.csv` and `ask --csv`, `screenshot_url` expires after 15 minutes. Run `askcrawl batch FOLDER` to refresh the links. `share_url` is the platform’s own link. `actual_country` and `actual_region` show the confirmed location. Missing values stay blank.
+
+The batch command splits the table into jobs, waits, collects failed answers once more and writes answers, sources, gaps and the cost per client to a folder. If it stops halfway, run the same command again: it goes on where it stopped and is not charged twice, so keep the folder. A change to the questions, their order, the client names, the platforms or the samples makes a new batch, paid in full. If the table was already run with the same platforms and samples, the command stops and says so, and `--out NEW_FOLDER` starts the new batch anyway. `again` shows which questions changed who they recommend, which pages were used in each run, and which changes have too few samples to tell. In code, use `client.batch("questions.csv", ["doubao.app", "deepseek.app"], 3, max_spend=20)` and `client.again(folder)`.
 
 ## How this differs from an official model API
 

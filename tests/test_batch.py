@@ -71,10 +71,14 @@ class FakeApi:
         parts = path.split("/")[2:]
         if parts == ["account"]:
             return 200, {"balance": usd(self.balance - self.charged), "held": "0", "key": {"id": self.key_id, "budget": {"daily": {"remaining": None}}}, "jobs": {"open_answers": 0, "max_open_answers": self.open}}
+        if parts[-1] == "evidence":
+            return 200, {"item": {"screenshot_url": "https://example.org/shot"}}
         if parts == ["answers", "quote"]:
+            if body.get("screenshot") and "b.web" in body["engines"]:
+                return 400, None, {"code": "parameter_not_supported", "message": "b.web cannot take screenshots", "param": "screenshot", "charged": False}
             total = len(body["prompts"]) * len(body["engines"]) * body["samples"]
             assert len(body["prompts"]) <= 100 and total <= 500
-            return 200, {"item": {"answers": total, "max_charge": usd(total * self.price), "currency": "USD", "unavailable_engines": []}}
+            return 200, {"item": {"answers": total, "max_charge": usd(total * (self.price + (4000 if body.get("screenshot") else 0))), "currency": "USD", "unavailable_engines": []}}
         if parts == ["answers"] and method == "POST":
             key = headers["Idempotency-Key"]
             if key in self.keys:
@@ -85,6 +89,10 @@ class FakeApi:
             if float(headers["X-Max-Price"]) * 1e6 < self.price * len(cells) - 0.5:
                 return 400, None, {"code": "max_price_exceeded", "message": "Too dear", "charged": False, "retry": "after_fix"}
             self.keys[key] = (self.make(cells), body)
+            if body.get("screenshot"):
+                for row in self.jobs[self.keys[key][0]]["rows"]:
+                    row["evidence"].update(screenshot=True, share_url="https://example.org/share")
+                    row["conditions"] = {"actual": {"country": "CN", "region": "广州"}}
             return 202, {"item": self.show(self.keys[key][0])}
         if parts == ["answers"]:
             rows = self.current(query["job_id"]) if query.get("include_retries") else self.jobs[query["job_id"]]["rows"]
@@ -469,6 +477,54 @@ class BatchTest(unittest.TestCase):
         self.batch([{"prompt": "敏感肌用什么防晒？", "client": "甲"}, "\ufefftwo “quoted”\n"], ["b.web", "a.web"], 2, max_spend=1, country="US")
         self.assertEqual(list(self.api.keys), KEYS)
         self.assertEqual(next(Path(".").glob("batch-*")).name, FOLDER)
+
+    def cli(self, *args):
+        out, err = io.StringIO(), io.StringIO()
+        with patch.dict(os.environ, {"ASKCRAWL_API_KEY": "ac_test", "ASKCRAWL_BASE_URL": f"http://127.0.0.1:{self.server.server_port}"}), redirect_stdout(out), redirect_stderr(err):
+            code = main(list(args))
+        return code, err.getvalue()
+
+    def test_cli_options(self):
+        path = self.save("prompt\none\n", "my table.csv")
+        flags = ["--region", "广东", "--country", "CN", "--screenshot", "--thinking", "--tier", "full", "--archive", "--brand", "Mint", "--screenshot-if-mentioned", "--no-fallback", "--no-partial", "--tag", "week", "--wait", "10"]
+        code, err = self.cli("batch", path, "--engines", "a.web,b.web", "--max-spend", "1", *flags)
+        self.assertEqual(code, 1)
+        self.assertIn("b.web cannot take screenshots (--screenshot)", err)
+        self.assertTrue(err.splitlines()[-1].startswith("askcrawl batch 'my table.csv' --engines a.web,b.web"))
+        self.assertNotIn("--screenshot", err.splitlines()[-1])
+        self.assertIn("--quote", self.cli("ask", "one", "--engine", "b.web", *flags)[1])
+        args = ["batch", path, "--engines", "a.web", "--samples", "2", *flags]
+        code, err = self.cli(*args)
+        self.assertEqual(code, 0)
+        self.assertIn("at most $0.028", err)
+        self.assertIn("screenshots cost at most $0.008", err)
+        self.assertEqual(self.api.jobs, {})
+        self.assertEqual(self.cli(*args, "--out", "shots", "--max-spend", "1")[0], 0)
+        self.assertIn("Options changed", self.cli("batch", "shots", "--region", "浙江")[1])
+        self.assertIn("--out NEW_FOLDER", self.cli("batch", path, "--engines", "a.web", "--samples", "2", "--max-spend", "1")[1])
+        self.assertEqual(self.cli("batch", "shots")[0], 0)
+        self.assertEqual(self.cli("again", "shots")[0], 0)
+        self.assertEqual(self.cli("ask", "one", "--engine", "a.web", "--samples", "2", "--csv", "ask.csv", *flags)[0], 0)
+        for folder, name in (("shots", "answers.csv"), (".", "ask.csv")):
+            row = self.table(folder, name)[0]
+            self.assertEqual([row[k] for k in ("screenshot_url", "share_url", "actual_country", "actual_region")], ["https://example.org/shot", "https://example.org/share", "CN", "广州"])
+        self.assertEqual(len(self.api.keys), 3)
+        for _, body in self.api.keys.values():
+            self.assertEqual(body, dict(prompts=["one"], engines=["a.web"], samples=2, region="广东", country="CN", screenshot=True, thinking=True, tier="full", archive=True, brands=[{"brand": "Mint"}], screenshot_if_mentioned=True, partial=False, fallback=False, tags=["week"], wait=10))
+
+    def test_continue_050(self):
+        # 0.5.0 state after the server accepted a job but the receipt was lost.
+        key = "batch-fca4ef03b10767b5ef710784fe13c46b82c1dbd8"
+        opts = {"region": "广东", "screenshot": True}
+        sent = "2026-12-29T07:35:35Z"
+        order = dict(client="", prompts=["one"], samples=1, first=1, key=key, max_charge="0.01", sent_at=sent, jobs=[], failed=0, done=False)
+        saved = dict(version=1, id="524a9a42e442", run=1, lang="en", source="table.csv", engines=["a.web"], samples=1, options=opts, lines=1, rows=[dict(client="", prompt="one", times=1)], previous=None, max_spend="1", key_id="k1", started_at=sent, finished_at=None, orders=[order])
+        Path("prior/raw").mkdir(parents=True)
+        Path("prior/batch.json").write_text(json.dumps(saved))
+        self.client().ask(["one"], ["a.web"], max_price="0.01", idempotency_key=key, **opts)
+        self.assertEqual(self.cli("batch", "prior", "--max-spend", "1")[0], 0)
+        self.assertEqual(list(self.api.keys), [key])
+        self.assertEqual(self.table("prior", "answers.csv")[0]["actual_region"], "广州")
 
     def test_command_line(self):
         path, out, err = self.save("prompt\none\n"), io.StringIO(), io.StringIO()

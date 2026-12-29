@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 import csv
+import http.client
 from decimal import Decimal
-from typing import TYPE_CHECKING, Any, Dict, Iterator, List, Optional, Sequence, Union
+from typing import TYPE_CHECKING, Any, Callable, Dict, Iterable, Iterator, Mapping, List, Optional, Sequence, Union
 
 from .types import Answer, AnswerRef, Brand, CitationRow, JudgedAnswer, Job, ProductRow, RecommendedName
 
@@ -15,6 +16,33 @@ CSV_COLUMNS = [
     "engine", "prompt", "prompt_id", "sample", "status", "failure_reason", "text", "sources_used", "sources_found",
     "search_queries", "captured_at", "answer_id", "job_id",
 ]
+
+
+_EXTRA_COLUMNS = ["screenshot_url", "share_url", "actual_country", "actual_region"]
+
+
+def _screenshots(client: "AskCrawl", answers: Iterable[Mapping[str, Any]], note: Callable[[str], None]) -> Dict[str, str]:
+    from .client import AskCrawlError
+    links = {}
+    missed = 0
+    for each in answers:
+        if (each.get("evidence") or {}).get("screenshot"):
+            try:
+                url = client.evidence(each["id"]).get("screenshot_url")
+            except (AskCrawlError, OSError, http.client.HTTPException):
+                url = None
+            if url:
+                links[each["id"]] = url
+            else:
+                missed += 1
+    if missed:
+        note(f"{missed} 张截图没取到链接，可用回答编号再取。/ {missed} screenshot link(s) unavailable. Retry with the answer ID.")
+    return links
+
+
+def _extra_values(each: Mapping[str, Any], links: Optional[Dict[str, str]]) -> List[Any]:
+    actual = (each.get("conditions") or {}).get("actual") or {}
+    return [(links or {}).get(each["id"]), (each.get("evidence") or {}).get("share_url"), actual.get("country"), actual.get("region")]
 
 
 class Run:
@@ -98,16 +126,20 @@ class Run:
 
     def to_csv(self, path: str) -> None:
         """Save one row per answer, failed ones included. Opens in Excel."""
+        self._write_csv(path, None)
+
+    def _write_csv(self, path: str, links: Optional[Dict[str, str]]) -> None:
         # The BOM makes Excel read UTF-8.
         with open(path, "w", newline="", encoding="utf-8-sig") as file:
             table = csv.writer(file)
-            table.writerow(CSV_COLUMNS)
+            table.writerow(CSV_COLUMNS + (_EXTRA_COLUMNS if links is not None else []))
             for each in self.answers:
                 sources = each.get("citations") or []
                 table.writerow([_cell(value) for value in (
                     each["engine"], each["prompt"], each.get("prompt_id"), each["sample"]["index"], each["status"], each.get("failure_reason"), each.get("text"),
                     "\n".join(source["url"] for source in sources if source["cited"]), "\n".join(source["url"] for source in sources if not source["cited"]),
                     "\n".join(each.get("search_queries") or []), (each.get("evidence") or {}).get("captured_at"), each["id"], each["job_id"],
+                    *(_extra_values(each, links) if links is not None else []),
                 )])
 
     def _batches(self) -> Iterator[Any]:

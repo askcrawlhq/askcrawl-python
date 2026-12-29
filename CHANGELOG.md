@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.5.1 (2026-12-29)
+
+- Use screenshots, locations, thinking mode and tiers with both `ask` and `batch`. Quotes show the screenshot portion. An unsupported option gets a corrected quote command before submission.
+- Continue a 0.5.0 batch with its original settings. CSV exports include temporary screenshot links, platform share links and the reported location.
+
 ## 0.5.0 (2026-12-29)
 
 - 新命令 `askcrawl batch 题.csv --engines … --samples … --max-spend …`：整张题表一次跑完。先免费报价，超过上限就一单都不提交；自动分单；断了再运行同一条命令接着跑，不重复收费；只补没采到的。结果存成一个文件夹：回答、来源、检索词、缺漏、每个客户花了多少。

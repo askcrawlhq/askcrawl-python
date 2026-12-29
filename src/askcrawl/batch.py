@@ -27,7 +27,7 @@ from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Callable, Dict, Iterable, List, Mapping, Optional, Sequence, Set, Tuple, Union
 
-from .run import _cell, _money
+from .run import _cell, _money, _EXTRA_COLUMNS, _extra_values, _screenshots
 from .types import Answer, Job, Money
 
 if TYPE_CHECKING:
@@ -85,7 +85,10 @@ def run_batch(client: "AskCrawl", questions: Any, engines: Union[str, Sequence[s
               run: int, on_progress: Optional[Callable[[str], None]], options: Dict[str, Any]) -> Batch:
     path = os.fspath(questions) if isinstance(questions, (str, os.PathLike)) else None
     if path is not None and os.path.isdir(path):
-        return _Runner(client, Path(path), _load(Path(path)), max_spend, on_progress).go()
+        saved = _load(Path(path))
+        if client.source == "cli" and any(saved["options"].get(k) != v for k, v in options.items()):
+            raise BatchError("附加项变了，换用原题表和 --out 新文件夹名另开一批。/ Options changed. Start a new batch with the CSV and --out NEW_FOLDER.")
+        return _Runner(client, Path(path), saved, max_spend, on_progress).go()
     rows = read_questions(path) if path is not None else _rows(questions)
     wanted = sorted({each.strip() for each in ([engines] if isinstance(engines, str) else engines or []) if each.strip()})
     if not wanted:
@@ -104,14 +107,17 @@ def run_batch(client: "AskCrawl", questions: Any, engines: Union[str, Sequence[s
     if (folder / "batch.json").exists():
         saved = _load(folder)
         if (saved["id"], saved["run"]) != (batch_id, run):
-            raise BatchError(_say(state, f"{folder} 里是另一批（题、平台或次数不一样）。换一个 --out，或者用 askcrawl batch {_quote(str(folder))} 接着跑那一批。",
-                                  f"{folder} holds a different batch (other questions, platforms or samples). Pick another --out, or continue that one with: askcrawl batch {_quote(str(folder))}"))
+            raise BatchError(_say(state, f"{folder} 里是另一批（题、平台、次数或附加项不一样）。换一个 --out，或者用 askcrawl batch {_quote(str(folder))} 接着跑那一批。",
+                                  f"{folder} holds a different batch (other questions, platforms, samples or options). Pick another --out, or continue that one with: askcrawl batch {_quote(str(folder))}"))
         state = saved
     elif out is None:
         # An edited table, another order or another client name is a new batch and would be paid in full, so stop before that happens unnoticed.
         for other, old in _batches():
             if old["run"] != run or not _same_table(old, state) or not any(each["sent_at"] for each in old["orders"]):
                 continue
+            if client.source == "cli" and path and (old["engines"], old["samples"]) == (wanted, samples) and old["options"] != options:
+                raise BatchError(_say(state, f"附加项变了，会算新的一批，重新收费。这次没有提交。接着跑上批用 askcrawl batch {_quote(str(other))}，另开一批加 --out 新文件夹名。",
+                                      f"Options changed. This would be a new batch, paid in full. Nothing was submitted. Continue with askcrawl batch {_quote(str(other))} or add --out NEW_FOLDER."))
             if all(each["done"] for each in old["orders"]):
                 if (old["engines"], old["samples"], old["options"]) != (wanted, samples, options):
                     continue  # The same table on another platform, for one.
@@ -372,6 +378,10 @@ class _Runner:
         owners = self.say(f"，{clients} 个客户", f", {clients} clients") if clients > 1 else ""
         self.note(self.say(f"一共 {planned:,} 条回答（{len(rows)} 道题 × {len(state['engines'])} 个平台{owners}），分 {len(orders)} 单，整批最多 ${_usd(total)}。",
                            f"{planned:,} answers ({len(rows)} questions × {len(state['engines'])} platform(s){owners}) in {len(orders)} job(s), at most ${_usd(total)} in all."))
+        if self.client.source == "cli" and state["options"]:
+            self.note(_option_summary(state["options"]))
+        if self.screenshots is not None:
+            self.note(self.say(f"其中截图最多 ${_usd(self.screenshots)}。", f"Of that, screenshots cost at most ${_usd(self.screenshots)}."))
         if already:
             failed = sum(each["failed"] for each in orders)
             self.note(self.say(f"这批 {_day(state['finished_at'])} 已经跑完了，直接用存好的结果，不会再收一次钱。", f"This batch finished on {_day(state['finished_at'])}. These are its saved results; it is not charged again.") if not failed or self.limit is None else
@@ -387,11 +397,14 @@ class _Runner:
         return len(order["prompts"]) * len(self.state["engines"]) * int(order["samples"])
 
     def quote(self, orders: List[Order]) -> None:
+        self.screenshots = 0 if self.client.source == "cli" and self.state["options"].get("screenshot") and not any(o["sent_at"] for o in self.state["orders"]) else None
         down: Set[str] = set()
         repeats: Dict[str, str] = {}
         for each in orders:
             quote: Any = self.client.quote(**self.body(each))
             each["max_charge"] = quote["max_charge"]
+            if self.screenshots is not None:
+                self.screenshots += _screenshot_cost(self.client, self.body(each), quote)
             down.update(quote.get("unavailable_engines") or [])
             for one in quote.get("repeat_notes") or []:
                 repeats[one["engine"]] = self.say(one["message_zh"], one["message"])
@@ -516,7 +529,8 @@ class _Runner:
     def finish(self, result: Batch) -> Batch:
         state = self.state
         answers = _answers(self.folder, state)
-        by_client, charged = self.tables(answers)
+        links = _screenshots(self.client, answers, self.note)
+        by_client, charged = self.tables(answers, links)
         result.submitted, result.answers, result.charged = True, answers, _usd(charged)
         result.charged_by_client = {name: _usd(row["charged"]) for name, row in by_client.items()}
         result.missing = [each for each in answers if each["status"] != "answered"]
@@ -541,7 +555,7 @@ class _Runner:
         result.summary = "\n".join(lines)
         return result
 
-    def tables(self, answers: List[Dict[str, Any]]) -> Tuple[Dict[str, Dict[str, int]], int]:
+    def tables(self, answers: List[Dict[str, Any]], links: Optional[Dict[str, str]] = None) -> Tuple[Dict[str, Dict[str, int]], int]:
         by_client: Dict[str, Dict[str, int]] = {}
         for order in self.state["orders"]:
             row = by_client.setdefault(order["client"], {"jobs": 0, "charged": 0})
@@ -552,8 +566,8 @@ class _Runner:
         def key(each: Dict[str, Any]) -> List[Any]:
             return [each["client"], each["prompt"], each["engine"], each["sample"]]
         urls: Callable[[Dict[str, Any], Any], str] = lambda each, cited: "\n".join(source["url"] for source in each.get("citations") or [] if source.get("cited") is cited)
-        _table(self.folder / "answers.csv", ["client", "prompt", "engine", "sample", "status", "text", "sources_used", "sources_listed", "sources_unknown", "captured_at", "answer_id", "job_id"], [
-            [*key(each), each["status"], each.get("text"), urls(each, True), urls(each, False), urls(each, None), (each.get("evidence") or {}).get("captured_at"), each["id"], each["job_id"]] for each in answers])
+        _table(self.folder / "answers.csv", ["client", "prompt", "engine", "sample", "status", "text", "sources_used", "sources_listed", "sources_unknown", "captured_at", "answer_id", "job_id", *_EXTRA_COLUMNS], [
+            [*key(each), each["status"], each.get("text"), urls(each, True), urls(each, False), urls(each, None), (each.get("evidence") or {}).get("captured_at"), each["id"], each["job_id"], *_extra_values(each, links)] for each in answers])
         _table(self.folder / "sources.csv", ["client", "prompt", "engine", "sample", "use", "position", "title", "domain", "url", "answer_id"], [
             [*key(each), USE[source.get("cited")], source.get("position"), source.get("title"), source.get("domain"), source["url"], each["id"]] for each in answers for source in each.get("citations") or []])
         searches = [[*key(each), at, query, each["id"]] for each in answers for at, query in enumerate(each.get("search_queries") or [], 1)]
@@ -813,6 +827,28 @@ def _limit(value: Money) -> int:
     except InvalidOperation:
         pass
     raise BatchError(f"max-spend has to be an amount in US dollars, such as 20 or 0.5, not {value!r}.")
+
+
+def _option_summary(opts: Mapping[str, Any]) -> str:
+    # Do not log private webhook URLs, tags or brand names.
+    fields = []
+    for key in sorted(opts):
+        value = opts[key]
+        flag = ("--no-" if value is False else "--") + key.replace("_", "-")
+        if key in ("tier", "country", "region", "wait"):
+            flag += " " + shlex.quote(str(value))
+        elif key in ("tags", "brands"):
+            flag = f"{flag[:-1]} × {len(value)}"
+        fields.append(flag)
+    return "附加项 / Options: " + " ".join(fields)
+
+
+def _screenshot_cost(client: "AskCrawl", body: Dict[str, Any], quote: Mapping[str, Any]) -> int:
+    # Only the API knows the price. Compare the same job without either screenshot flag.
+    plain = client.quote(**{k: v for k, v in body.items() if k not in ("screenshot", "screenshot_if_mentioned")})
+    if sorted(plain.get("unavailable_engines", [])) != sorted(quote.get("unavailable_engines", [])):
+        raise BatchError("报价时平台状态变了，请重新报价。/ Availability changed. Please quote again.")
+    return _micros(quote["max_charge"]) - _micros(plain["max_charge"])
 
 
 def _micros(amount: str) -> int:
