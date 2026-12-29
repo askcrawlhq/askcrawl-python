@@ -8,7 +8,8 @@
 Docs: https://www.askcrawl.com/docs/
 """
 
+from .batch import Batch, BatchError
 from .client import DEMO_KEY, AskCrawl, AskCrawlError, WebhookError, __version__, verify_webhook
 from .run import Run
 
-__all__ = ["DEMO_KEY", "AskCrawl", "AskCrawlError", "Run", "WebhookError", "verify_webhook"]
+__all__ = ["DEMO_KEY", "AskCrawl", "AskCrawlError", "Batch", "BatchError", "Run", "WebhookError", "verify_webhook"]

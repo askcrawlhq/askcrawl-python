@@ -17,10 +17,11 @@ from decimal import Decimal
 from functools import wraps
 from typing import Any, Callable, Dict, Iterable, Iterator, List, Mapping, Optional, Sequence, TypeVar, Union, cast
 
+from .batch import Batch, run_again, run_batch
 from .run import Run
 from .types import Answer, Brand, Job, Money, Prompt, Quote, RetryQuote
 
-__version__ = "0.4.6"
+__version__ = "0.5.0"
 DEFAULT_BASE_URL = "https://api.askcrawl.com"
 DEMO_KEY = "ac_DEMO-public-samples-no-charge"
 """The public demo key. It returns saved sample answers in the live format: nothing is collected or charged."""
@@ -116,6 +117,7 @@ class AskCrawl:
         self.timeout = timeout
         self.max_retries = max_retries
         self.source = source
+        self._on_wait: Optional[Callable[[float, AskCrawlError], None]] = None  # Told before a wait the API asked for.
 
     # ---- low level -------------------------------------------------------------------------------------------
 
@@ -165,7 +167,10 @@ class AskCrawl:
                 can_retry = (failure.retry == "yes" and repeatable) or (failure.retry == "same_key" and keyed)
                 if not can_retry or attempt > self.max_retries:
                     raise failure from None
-                time.sleep(failure.retry_after_seconds or 2 ** attempt)
+                pause = failure.retry_after_seconds or 2 ** attempt
+                if self._on_wait:
+                    self._on_wait(pause, failure)
+                time.sleep(pause)
             except (urllib.error.URLError, TimeoutError, ConnectionError):
                 if not repeatable or attempt > self.max_retries:
                     raise
@@ -271,6 +276,43 @@ class AskCrawl:
             wanted = _list(engines)
             found = [each for each in found if each["engine"] in wanted]
         return Run(self, jobs, found, error, demo)
+
+    def batch(
+        self,
+        questions: Union[str, "os.PathLike[str]", Iterable[Union[str, Mapping[str, str]]]],
+        engines: Union[str, Sequence[str], None] = None,
+        samples: int = 1,
+        *,
+        max_spend: Optional[Money] = None,
+        out: Union[str, "os.PathLike[str]", None] = None,
+        run: int = 1,
+        on_progress: Optional[Callable[[str], None]] = None,
+        **options: Any,
+    ) -> Batch:
+        """Ask a whole table of questions, however many jobs it takes, and write the results to a folder (charged per answer).
+
+        ``questions``: the path of a CSV file in UTF-8 with a ``prompt`` column and, if you like, a ``client`` column; or a
+        list of questions or of ``{"prompt": …, "client": …}``; or the folder of an earlier batch, to continue it.
+        Without ``max_spend`` it only quotes, for free. If the batch could cost more than ``max_spend``, nothing is submitted.
+        Call it again with the same input after a break: it goes on where it stopped and pays for nothing twice. Answers
+        that failed are collected once more; refusals and empty results are charged and are not.
+        ``run``: use 2, 3, … to ask the same table afresh, or use ``again``. Other options are those of ``ask``.
+        """
+        return run_batch(self, questions, engines, samples, max_spend, out, run, on_progress, options)
+
+    def again(
+        self,
+        folder: Union[str, "os.PathLike[str]"],
+        *,
+        max_spend: Optional[Money] = None,
+        out: Union[str, "os.PathLike[str]", None] = None,
+        on_progress: Optional[Callable[[str], None]] = None,
+    ) -> Batch:
+        """Ask a finished batch again, same questions, platforms and samples, and compare the two runs (charged per answer).
+
+        Without ``max_spend`` the limit of the earlier run applies. ``changes`` has one row per question and platform.
+        """
+        return run_again(self, folder, max_spend, out, on_progress)
 
     def job(self, job_id: str) -> Job:
         """A job's status, counts, held and charged amounts."""

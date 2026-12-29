@@ -43,7 +43,7 @@ SDK 提交后自动等待并取回答，来源可能为空。直接调 API 时�
 
 ## 给客户定期采，或核对发稿后有没有被引用
 
-无月费，充值余额不过期。每单 1～100 题，每题在每个端问 1～100 次。题数 × 不重复的端数 × 次数 ≤ 500。SDK 不代拆。换用自己的 Key 新建 `client`，先用 `client.quote(prompts, engines)` 免费报价。报价成功后另核余额、单条上限和未结条数。确认后按相同输入和报价上限提交，只补失败项。上例换成自己的题，三个 App 均用基础版、各问一次、不选附加项，最高 `$0.0603`。也可用 MCP 或兼容 OpenAI 格式的接口。
+无月费，充值余额不过期。每单 1～100 题，每题在每个端问 1～100 次。题数 × 不重复的端数 × 次数 ≤ 500。超过这个数，用下面的 `askcrawl batch` 自动分单。换用自己的 Key 新建 `client`，先用 `client.quote(prompts, engines)` 免费报价。报价成功后另核余额、单条上限和未结条数。确认后按相同输入和报价上限提交，只补失败项。上例换成自己的题，三个 App 均用基础版、各问一次、不选附加项，最高 `$0.0603`。也可用 MCP 或兼容 OpenAI 格式的接口。
 
 2026 年 12 月 22 日，耳机样板的豆包 App、DeepSeek App、元宝网页、千问网页和百度 AI 搜索共 200 条。首末两条采集时间相隔约 9 分钟，未计入首条前的等待。
 
@@ -54,6 +54,54 @@ SDK 提交后自动等待并取回答，来源可能为空。直接调 API 时�
 **能按客户分账吗？** 每户单独提交，按 `charged` 分账。[多户报价与中断恢复](https://github.com/askcrawlhq/askcrawl/blob/main/docs/zh/answers/monitor-many-clients.md)
 
 **发稿后怎么核对？** 按原题复查，先看正文和引用标记，再查来源网址。校验值只供比对留存文件。
+
+## 一次问几百道题，断了接着跑，下周再来一遍
+
+把题存成一张 CSV（UTF-8），一列 `prompt`（也认“题”“问题”）。给几个客户跑，就再加一列 `client`（也认“客户”）。
+
+```csv
+客户,题
+甲公司,敏感肌用什么防晒霜比较好？
+甲公司,油皮夏天用什么防晒？
+乙公司,小户型买什么扫地机器人？
+```
+
+```bash
+pip install askcrawl
+export ASKCRAWL_API_KEY="你的 Key"
+askcrawl batch 题.csv --engines doubao.app,deepseek.app --samples 3
+```
+
+这样只免费报价：一共多少条、分几单、整批最多花多少，不提交。加上 `--max-spend` 才会跑，可能超过这个数就一单都不提交：
+
+```bash
+askcrawl batch 题.csv --engines doubao.app,deepseek.app --samples 3 --max-spend 20
+```
+
+- **断了接着跑。** 断网、关掉、死机以后，再运行同一条命令就行。提交过的不会再提交，也不会重复收费。进度存在结果文件夹里，别删。真丢了，表没改过、还是同一个账户，再跑也取回原来的回答，不重复收费；只有超过 200 条、又刚从试用转为付费时例外。
+- **不用自己拆单。** 按每单上限自动分，一单只装一个客户的题。同一道题写了多行，合并成重复次数并告诉你。
+- **只补没采到的。** 没采到的不收费，会自动补一次。拒答和没出现 AI 回答的照常收费，不自动补，单独列出来。
+- **题、先后、客户名、平台、次数，改了哪样都是新的一批，全部重新收费。** 同一张表用同样的平台和次数跑过，改完再跑会先停下提醒你，加 `--out 新文件夹名` 才另开一批。只想加几道题，把新题单独存一张表再跑。
+
+跑完得到一个文件夹：
+
+| 文件 | 里面是什么 |
+|---|---|
+| `answers.csv` | 每条回答一行，带客户、题、平台、第几次 |
+| `sources.csv` | 每个来源一行。`use` 分三种：`used` 用上了，`listed` 只列出，`unknown` 平台没说 |
+| `searches.csv` | AI 搜了哪些词，平台给检索词时才有 |
+| `missing.csv` | 没采到的、拒答的、没出现 AI 回答的，写明收没收费 |
+| `costs.csv` | 每个客户和合计花了多少 |
+
+最后会打印两条能照抄的命令，都附上免费报价：原样再跑一次，或同一批题再加一个平台。还会说余额够再跑几次。
+
+```bash
+askcrawl again 上次的文件夹
+```
+
+`again` 用同样的题、平台和次数再问一遍，然后和上次比：哪道题换了推荐对象（`compare-questions.csv`），两期各引了哪几页（`compare-pages.csv`），每个名字被提到的比例变没变（`compare-names.csv`）。样本不够的会写明说不准，不当成变化。不写 `--max-spend` 就沿用上次的上限。
+
+写程序时用 `client.batch("题.csv", ["doubao.app", "deepseek.app"], 3, max_spend=20)` 和 `client.again(文件夹)`，返回回答、缺漏、每户花费和下一步命令。
 
 <!-- prices:start -->
 **From `$0.0013` per answer.** ChatGPT `$0.0018`, Google AI Overviews `$0.0016`, Gemini `$0.00225`, Perplexity `$0.0032`, Doubao website from `$0.00625`, Doubao, Yuanbao and Qwen apps `$0.0191`, DeepSeek API `$0.0064`, DeepSeek app `$0.0221`. New accounts get `$0.20` of trial credit for answers that cost up to `$0.03` each, add-ons included (at most 100 outstanding trial answers): enough for about 111 ChatGPT answers or 10 from the Doubao app. [All prices](#platforms-and-prices) · [中文说明](#中文说明)
@@ -147,6 +195,20 @@ askcrawl ask "best crm for small business" --engine chatgpt.web --engine perplex
 It prints the answer, its sources and the cost. `--json` prints the full reply. Without a key it shows a saved sample and says so.
 
 Track a brand with one command: `npx ai-visibility-tracker demo` opens a finished report, and it can run every week on GitHub Actions. [ai-visibility-tracker](https://github.com/askcrawlhq/ai-visibility-tracker)
+
+### Hundreds of questions at once, and again next week
+
+Save the questions as a CSV file in UTF-8 with a `prompt` column and, for several clients, a `client` column.
+
+```bash
+askcrawl batch questions.csv --engines chatgpt.web,perplexity.web --samples 3
+askcrawl batch questions.csv --engines chatgpt.web,perplexity.web --samples 3 --max-spend 20
+askcrawl again FOLDER
+```
+
+The first command only quotes, for free. The second runs the batch, or submits nothing if it could cost more than `$20`. The third asks the same batch again and compares it with last time.
+
+It splits the table into jobs, waits, collects failed answers once more and writes answers, sources, gaps and the cost per client to a folder. If it stops halfway, run the same command again: it goes on where it stopped and is not charged twice, so keep the folder. A change to the questions, their order, the client names, the platforms or the samples makes a new batch, paid in full. If the table was already run with the same platforms and samples, the command stops and says so, and `--out NEW_FOLDER` starts the new batch anyway. `again` shows which questions changed who they recommend, which pages were used in each run, and which changes have too few samples to tell. In code, use `client.batch("questions.csv", ["doubao.app", "deepseek.app"], 3, max_spend=20)` and `client.again(folder)`.
 
 ## How this differs from an official model API
 
@@ -244,6 +306,7 @@ The [pricing page](https://www.askcrawl.com/pricing/?ref=askcrawl-python&utm_sou
 |---|---|---|
 | `quote(prompts, engines, samples)` | See the most a request can cost | Free |
 | `ask_many(prompts, engines, samples, max_price=…)` | Ask many questions and get every answer back | Per answer |
+| `batch(table, engines, samples, max_spend=…)`, `again(folder)` | Ask a whole table and continue after a break; ask it again and compare | Per answer |
 | `ask(…)`, `wait(job_id)`, `answers(job_id)` | The same steps one at a time | Per answer |
 | `jobs()`, `job(id)`, `cancel(id)` | List, check and cancel jobs | Free |
 | `quote_retry(job_id)`, `retry(job_id, quote_id)` | Collect failed answers again | Per answer |
@@ -436,6 +499,7 @@ askcrawl ask "适合小公司的 CRM 有哪些" --engine doubao.app --engine dee
 |---|---|---|
 | `quote(prompts, engines, samples)` | 先看最多花多少钱 | 免费 |
 | `ask_many(prompts, engines, samples, max_price=…)` | 一次问多题，逐条取回回答 | 按条 |
+| `batch(表格, engines, samples, max_spend=…)`, `again(文件夹)` | 整张表一次跑完，断了接着跑；再跑一轮并对比 | 按条 |
 | `ask(…)`, `wait(job_id)`, `answers(job_id)` | 同样的事分步做 | 按条 |
 | `jobs()`, `job(id)`, `cancel(id)` | 任务列表、进度、取消 | 免费 |
 | `quote_retry(job_id)`, `retry(job_id, quote_id)` | 只补没采到的 | 按条 |

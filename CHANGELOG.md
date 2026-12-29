@@ -1,6 +1,16 @@
 # Changelog
 
-## 0.4.6 (unreleased)
+## 0.5.0 (2026-12-29)
+
+- 新命令 `askcrawl batch 题.csv --engines … --samples … --max-spend …`：整张题表一次跑完。先免费报价，超过上限就一单都不提交；自动分单；断了再运行同一条命令接着跑，不重复收费；只补没采到的。结果存成一个文件夹：回答、来源、检索词、缺漏、每个客户花了多少。
+- 新命令 `askcrawl again 文件夹`：原样再跑一轮，和上次比哪道题换了推荐对象、引用的网页有什么变化，样本不够的写明说不准。
+- 代码里对应 `client.batch` 和 `client.again`。原有的函数和命令没有变化。
+
+- New command `askcrawl batch questions.csv --engines … --samples … --max-spend …`: asks a whole table of questions. It quotes first for free, submits nothing if the batch could cost more than your limit, splits it into jobs, continues after a break without charging twice, and collects only failed answers again. Answers, sources, searches, gaps and the cost per client go to a folder.
+- New command `askcrawl again FOLDER`: asks the same batch again and shows which questions changed who they recommend, which pages were used, and which changes have too few samples to tell.
+- In code: `client.batch` and `client.again`. Existing functions and commands have not changed.
+
+## 0.4.6 (2026-12-29)
 
 - 每单最多 100 题、500 条回答。20 个客户分 20 单，每单 60 条。元宝 App 提供官方分享长图，DeepSeek App 提供官方分享页截图。
 - `ask`、`ask_many` 和 `search_sites` 漏填 `max_price` 或传入 `None` 时，只免费报价并抛出 `TypeError`。不会下单或冻结余额。报价成功后，错误提示会列出总额和可直接复制的上限写法。报价失败时会提示如何重新报价。
