@@ -104,7 +104,7 @@ askcrawl ask "广东有哪些适合周末徒步的地方？" --engine deepseek.w
 | `missing.csv` | 没采到的、拒答的、没出现 AI 回答的，写明收没收费 |
 | `costs.csv` | 每个客户和合计花了多少 |
 
-最后会打印两条能照抄的命令，都附上免费报价：原样再跑一次，或同一批题再加一个平台。还会说余额够再跑几次。
+跑完会提示怎么原样再问、加一个平台，以及怎样免费查还原来源要多少钱。
 
 ```bash
 askcrawl again 上次的文件夹
@@ -119,6 +119,21 @@ askcrawl again 上次的文件夹
 <!-- prices:end -->
 
 [PyPI (`askcrawl`)](https://pypi.org/project/askcrawl/) · [MCP package (`askcrawl-mcp`)](https://www.npmjs.com/package/askcrawl-mcp) · [Node.js (`askcrawl`)](https://www.npmjs.com/package/askcrawl) · [Docs](https://www.askcrawl.com/docs/?ref=askcrawl-python&utm_source=askcrawl-python) · [Evidence & screenshots](https://www.askcrawl.com/docs/evidence/?ref=askcrawl-python&utm_source=askcrawl-python)
+
+### 还原 AI 列出的原帖，查作者和点赞数 (0.6.0+)
+
+把 `结果文件夹` 换成 `askcrawl batch` 输出的目录。第一条只看各站去重后的条数和费用，不提交网址。确认后再运行第二条，`0.50` 是你给整批设的美元上限，包含已经花掉的部分。超过上限就停。
+
+```bash
+askcrawl sources 结果文件夹
+askcrawl sources 结果文件夹 --max-spend 0.50
+```
+
+抖音、B 站、知乎、微博、头条、小红书、公众号、YouTube 和 Reddit 的公开原帖都能查。要跳转的短链接先在浏览器打开，复制原帖网址。手里只有链接，也可以存成一列名为 `url` 的 UTF-8 CSV，运行 `askcrawl sources links.csv`。
+
+`posts.csv` 每个原帖一行，写明谁发的、标题、发布日期、赞、评论、收藏、分享和播放量。没给的字段留空，取不到的看 `reason`。同一条回答重复列出同一帖只算一次。`used` 是用进回答的条数，`listed_only` 是只列出的条数，`unknown` 是平台没说的条数。如果每条都没说，前两列留空。`engines` 和 `prompts` 列出入口和问题。只给网址时，结果写进 `links.posts.csv`，回答统计留空。
+
+保留同目录的 `.progress.json` 进度文件。断了用同一把 Key 重跑原命令，已经取回的不再付费。请求发出后没收到回复，会先查原编号。已过期的结果只记原因，不再付费重取。
 
 ## 中文
 
@@ -226,11 +241,26 @@ askcrawl batch questions.csv --engines deepseek.web --region 广东 --screenshot
 askcrawl ask "Where can I hike in Guangdong?" --engine deepseek.web --region 广东 --screenshot --quote
 ```
 
-Both commands give a free quote. The total includes screenshots and shows their maximum cost separately. Use the short Chinese province name (广东 for Guangdong). Every selected surface must support the options. Add `--max-spend` with a budget to run the table, or remove `--quote` to run the single question. Resume with `askcrawl batch FOLDER` and add `--max-spend` for unsent jobs. Resuming and `again` reuse your settings. Changing them starts a separate batch.
+Both commands give a free quote. The total includes screenshots and shows their maximum cost separately. Use the full or short Chinese province name (广东省 or 广东 for Guangdong). Every selected surface must support the options. Add `--max-spend` with a budget to run the table, or remove `--quote` to run the single question. Resume with `askcrawl batch FOLDER` and add `--max-spend` for unsent jobs. Resuming and `again` reuse your settings. Changing them starts a separate batch.
 
 In `answers.csv` and `ask --csv`, `screenshot_url` expires after 15 minutes. Run `askcrawl batch FOLDER` to refresh the links. `share_url` is the platform’s own link. `actual_country` and `actual_region` show the confirmed location. Missing values stay blank.
 
 The batch command splits the table into jobs, waits, collects failed answers once more and writes answers, sources, gaps and the cost per client to a folder. If it stops halfway, run the same command again: it goes on where it stopped and is not charged twice, so keep the folder. A change to the questions, their order, the client names, the platforms or the samples makes a new batch, paid in full. If the table was already run with the same platforms and samples, the command stops and says so, and `--out NEW_FOLDER` starts the new batch anyway. `again` shows which questions changed who they recommend, which pages were used in each run, and which changes have too few samples to tell. In code, use `client.batch("questions.csv", ["doubao.app", "deepseek.app"], 3, max_spend=20)` and `client.again(folder)`.
+
+### Find the original posts and who published them (0.6.0+)
+
+Replace `FOLDER` with the directory from `askcrawl batch`. The first command counts unique posts and quotes each site without sending your URLs. The second runs with a USD cap for the whole table, including earlier charges. Set your own cap before running it.
+
+```bash
+askcrawl sources FOLDER
+askcrawl sources FOLDER --max-spend 0.50
+```
+
+Use public post URLs from YouTube, Reddit, Douyin, Bilibili, Zhihu, Weibo, Toutiao, Xiaohongshu or WeChat. Open redirect links first and copy the destination. For a UTF-8 CSV with a single `url` column, run `askcrawl sources links.csv`.
+
+`posts.csv` has one row per post with its author, title, publication date and available engagement counts. Missing values stay blank. Check `reason` for skipped or unavailable posts. Each answer counts once per post. `used`, `listed_only` and `unknown` count answers that cited it, only listed it or gave no indication. If every answer is unknown, the first two counts stay blank. `engines` and `prompts` show where it appeared. A URL list produces `links.posts.csv` with blank answer counts.
+
+Keep the accompanying `.progress.json` file. After an interruption, run the same command with the same key. It skips completed posts and checks the receipt for any unanswered request. An expired receipt is recorded without paying again.
 
 ## How this differs from an official model API
 

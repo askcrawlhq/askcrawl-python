@@ -40,7 +40,7 @@ changed who they recommend, which pages were used, and which changes have too fe
 
 
 def _options(args: argparse.Namespace) -> Dict[str, Any]:
-    if args.command == "again":
+    if args.command in ("again", "sources"):
         return {}
     if args.tier is not None and args.tier not in ("basic", "full"):
         raise ValueError("--tier must be basic or full")
@@ -109,7 +109,10 @@ def _suggest(client: AskCrawl, args: argparse.Namespace, error: AskCrawlError) -
 def main(argv: Optional[List[str]] = None) -> int:
     parser = argparse.ArgumentParser(prog="askcrawl", description="Ask real AI platforms and get their answers, sources and cost.", epilog=EPILOG, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--version", action="version", version=f"askcrawl {__version__}")
-    commands = parser.add_subparsers(dest="command", required=True, metavar="{ask,batch,again}")
+    commands = parser.add_subparsers(dest="command", required=True, metavar="{ask,batch,again,sources}")
+    posts = commands.add_parser("sources", help="quote and look up the posts listed by a batch or a URL file", allow_abbrev=False)
+    posts.add_argument("source", help="batch folder or UTF-8 CSV with a url column")
+    posts.add_argument("--max-spend", metavar="USD", help="cap for all posts including previous calls. Omit for a free quote")
     ask = commands.add_parser("ask", help="ask one or more questions", epilog=EPILOG, formatter_class=argparse.RawDescriptionHelpFormatter)
     ask.add_argument("question", nargs="+")
     ask.add_argument("--engine", action="append", required=True, metavar="ID", help="platform to ask, such as chatgpt.web; repeat it for more")
@@ -155,6 +158,19 @@ def main(argv: Optional[List[str]] = None) -> int:
     except ValueError as error:
         _note(f"ASKCRAWL_API_KEY: {error}")
         return 2
+    if args.command == "sources":
+        from .sources import sources
+        try:
+            sources(client, args.source, args.max_spend)
+            return 0
+        except BatchError as error:
+            _note(str(error))
+        except (OSError, AskCrawlError, ValueError, KeyError, *OFFLINE) as problem:
+            _note(f"{problem}\n请用同一把 Key 重跑原命令 / Run the same command again with the same key")
+        except KeyboardInterrupt:
+            _note("已中断，重跑原命令可继续 / Stopped. Run the same command to continue.")
+            return 130
+        return 1
     if args.command != "ask":
         return _batch(client, args)
     request = [args.question, args.engine, args.samples]

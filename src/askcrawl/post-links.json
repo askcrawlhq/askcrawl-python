@@ -1,0 +1,116 @@
+[
+  {
+    "site": "douyin",
+    "host": "(^|\\.)(ies)?douyin\\.com$",
+    "paths": [
+      [
+        "^\\/(?:share\\/)?video\\/(\\d{15,20})",
+        "video",
+        false
+      ],
+      [
+        "^\\/(?:share\\/)?(?:note|slides)\\/(\\d{15,20})",
+        "image",
+        false
+      ]
+    ]
+  },
+  {
+    "site": "bilibili",
+    "host": "(^|\\.)bilibili\\.com$",
+    "paths": [
+      [
+        "^\\/(?:s\\/)?video\\/(BV[0-9A-Za-z]{10})",
+        "video",
+        false
+      ]
+    ]
+  },
+  {
+    "site": "zhihu",
+    "host": "(^|\\.)zhihu\\.com$",
+    "paths": [
+      [
+        "^(?:\\/p|\\/tardis\\/\\w+\\/art)\\/(\\d+)",
+        "article",
+        false
+      ],
+      [
+        "^(?:\\/question\\/\\d+)?\\/answer\\/(\\d+)|^\\/tardis\\/\\w+\\/ans\\/(\\d+)",
+        "answer",
+        false
+      ]
+    ]
+  },
+  {
+    "site": "weibo",
+    "host": "(^|\\.)weibo\\.(com|cn)$",
+    "paths": [
+      [
+        "^\\/(?:detail|status)\\/(\\d{16})(?:$|\\/)",
+        "post",
+        false
+      ],
+      [
+        "^\\/\\d+\\/(\\d{16}|[0-9A-Za-z]{9})(?:$|\\/)",
+        "post",
+        false
+      ]
+    ]
+  },
+  {
+    "site": "toutiao",
+    "host": "(^|\\.)toutiao\\.com$",
+    "paths": [
+      [
+        "^\\/(?:article|group|a|i)\\/?(\\d{19})",
+        "article",
+        false
+      ]
+    ]
+  },
+  {
+    "site": "xiaohongshu",
+    "host": "(^|\\.)xiaohongshu\\.com$",
+    "paths": [
+      [
+        "^\\/(?:explore|discovery\\/item)\\/([0-9a-f]{24})",
+        "post",
+        false
+      ]
+    ]
+  },
+  {
+    "site": "wechat",
+    "host": "^mp\\.weixin\\.qq\\.com$",
+    "paths": [
+      [
+        "^\\/s\\/([\\w-]{10,})",
+        "article",
+        false
+      ]
+    ]
+  },
+  {
+    "site": "youtube",
+    "host": "(^|\\.)youtube\\.com$|^youtu\\.be$",
+    "paths": [
+      [
+        "^\\/(?:shorts|embed|live)\\/([\\w-]{11})",
+        "video",
+        false
+      ]
+    ]
+  },
+  {
+    "site": "reddit",
+    "host": "(^|\\.)reddit\\.com$|^redd\\.it$",
+    "paths": [
+      [
+        "^\\/(?:(?:r|user|u)\\/[\\w-]+\\/)?(?:comments|gallery)\\/([0-9a-z]+)",
+        "post",
+        true
+      ]
+    ]
+  }
+]

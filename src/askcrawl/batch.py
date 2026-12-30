@@ -584,7 +584,9 @@ class _Runner:
 
     def what_next(self, result: Batch) -> List[str]:
         state = self.state
-        lines: List[str] = []
+        sources = f"askcrawl sources {_quote(str(self.folder))}"
+        result.next["sources"] = {"command": sources}
+        lines = ["", self.say("还原这批来源要多少钱？免费报价：", "What would it cost to look up the original posts? Free quote:"), f"  {sources}"]
         try:
             again = sum(_micros(self.client.quote(**self.body(each))["max_charge"]) for each in state["orders"])
             command = f"askcrawl again {_quote(str(self.folder))} --max-spend {_usd(again)}"

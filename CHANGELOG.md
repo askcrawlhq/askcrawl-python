@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.6.0 (2026-12-30)
+
+- `askcrawl sources FOLDER` quotes unique posts per site. Add `--max-spend` to look them up, resume safely and export public metadata with answer and question counts. A CSV with a `url` column works too.
+
 ## 0.5.1 (2026-12-29)
 
 - Use screenshots, locations, thinking mode and tiers with both `ask` and `batch`. Quotes show the screenshot portion. An unsupported option gets a corrected quote command before submission.
