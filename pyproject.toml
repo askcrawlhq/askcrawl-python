@@ -4,14 +4,14 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "askcrawl"
-version = "0.6.0"
-description = "Official Python client for AskCrawl: real ChatGPT, Perplexity, Gemini, Google AI Overview, Doubao (豆包) and DeepSeek web & app answers with sources, searches, optional images, share links and location settings. AskCrawl 官方客户端：豆包、DeepSeek、元宝、千问、ChatGPT 网页和 App 真实回答、引用来源、可选图片与官方分享链接（JSON），按条付费。"
+version = "0.6.1"
+description = "AskCrawl Python SDK for China & global AI visibility: Doubao, DeepSeek, Tencent Yuanbao, Qwen, RedNote Diandian, ChatGPT and Google AI. AI 可见度 / GEO 监测数据接口，按条付费，取豆包、DeepSeek、元宝、千问网页和 App 真实回答、引用来源与可选截图。"
 readme = "README.md"
 requires-python = ">=3.9"
 license = "MIT"
 license-files = ["LICENSE"]
 authors = [{ name = "AskCrawl", email = "support@askcrawl.com" }]
-keywords = ["ai answers api", "ai answer api", "chatgpt answers json", "ai overview api", "google ai overview api", "perplexity sources", "search queries", "query fan-out", "ai citations api", "ai answer screenshots", "ai share links", "openai compatible", "social media citations", "AI 回答接口", "检索词", "回答截图", "官方分享链接", "真机采集", "ai search visibility api", "ai visibility api", "geo api", "generative engine optimization", "geo monitoring", "llm visibility", "llm answer scraping", "ai answer scraper", "llm citation tracking", "ai brand monitoring", "share of voice", "chatgpt api", "chatgpt search", "perplexity api", "gemini", "ai overviews", "ai mode", "copilot", "claude", "deepseek api", "doubao api", "yuanbao", "qwen", "ernie", "baidu ai search", "mcp", "AI 可见度", "GEO 监测", "GEO 数据接口", "生成式引擎优化", "AI 搜索优化", "AI 品牌监测", "AI 引用来源", "豆包 API", "DeepSeek 接口", "元宝", "千问", "文心"]
+keywords = ["ai answers api", "ai answer api", "chatgpt answers json", "ai overview api", "google ai overview api", "perplexity sources", "search queries", "query fan-out", "ai citations api", "ai answer screenshots", "ai share links", "openai compatible", "social media citations", "AI 回答接口", "检索词", "回答截图", "官方分享链接", "真机采集", "ai search visibility api", "ai visibility api", "geo api", "generative engine optimization", "geo monitoring", "llm visibility", "llm answer scraping", "ai answer scraper", "llm citation tracking", "ai brand monitoring", "share of voice", "chatgpt api", "chatgpt search", "perplexity api", "gemini", "ai overviews", "ai mode", "copilot", "claude", "deepseek api", "doubao api", "rednote diandian", "china ai visibility", "yuanbao", "qwen", "ernie", "baidu ai search", "mcp", "AI 可见度", "GEO 监测", "GEO 数据接口", "生成式引擎优化", "AI 搜索优化", "AI 品牌监测", "AI 引用来源", "豆包 API", "DeepSeek 接口", "元宝", "千问", "文心"]
 classifiers = [
   "Development Status :: 4 - Beta",
   "Intended Audience :: Developers",
@@ -32,14 +32,14 @@ classifiers = [
 askcrawl = "askcrawl.cli:main"
 
 [project.urls]
-Homepage = "https://www.askcrawl.com/?ref=askcrawl-python&utm_source=askcrawl-python"
-Documentation = "https://www.askcrawl.com/docs/?ref=askcrawl-python&utm_source=askcrawl-python"
+Homepage = "https://www.askcrawl.com/?ref=pypi-py"
+Documentation = "https://www.askcrawl.com/docs/?ref=pypi-py"
 Source = "https://github.com/askcrawlhq/askcrawl-python"
 PyPI = "https://pypi.org/project/askcrawl/"
-Pricing = "https://www.askcrawl.com/pricing/?ref=askcrawl-python&utm_source=askcrawl-python"
-MCP = "https://www.askcrawl.com/docs/mcp/?ref=askcrawl-python&utm_source=askcrawl-python"
+Pricing = "https://www.askcrawl.com/pricing/?ref=pypi-py"
+MCP = "https://www.askcrawl.com/docs/mcp/?ref=pypi-py"
 Changelog = "https://github.com/askcrawlhq/askcrawl-python/blob/main/CHANGELOG.md"
-"中文文档" = "https://www.askcrawl.com/zh/docs/?ref=askcrawl-python&utm_source=askcrawl-python"
+"中文文档" = "https://www.askcrawl.com/zh/docs/?ref=pypi-py"
 
 [tool.setuptools.packages.find]
 where = ["src"]

@@ -75,7 +75,7 @@ class Batch:
     needs_max_spend: Optional[str] = None
     """Set when failed answers were left out because of ``max_spend``: the limit that would cover them."""
     runs_left: Optional[int] = None
-    """How many times the balance covers the same batch."""
+    """How many times the key's available amount covers the same batch."""
     changes: List[Dict[str, Any]] = field(default_factory=list)
     """After ``again``: one row per question and platform."""
     summary: str = ""
@@ -285,6 +285,9 @@ class _Runner:
     def work(self) -> Batch:
         state = self.state
         account: Dict[str, Any] = {} if self.demo else self.client.account()
+        internal = "internal_budget" in (account.get("key") or {})
+        have = 0 if self.demo else _spendable(account)
+        self.retry_budget = (have or 0) if internal else None
         jobs = account.get("jobs") or {}
         if not state["orders"]:
             state["orders"] = _split(state, min(MAX_ANSWERS, jobs.get("max_open_answers") or MAX_ANSWERS))
@@ -335,10 +338,15 @@ class _Runner:
         if unsent and self.limit is not None and not blocked:
             sent = sum(bool(each["sent_at"]) for each in orders)
             before = self.say(f"之前提交的 {sent} 单不受影响，这次没有提交新的。", f"The {sent} job(s) submitted earlier are not affected. Nothing new was submitted.") if sent else self.say("一单都没有提交。", "Nothing was submitted.")
-            # A job sent without a receipt may already be held, so it is not counted against the balance again.
-            need, have = sum(_micros(each["max_charge"]) for each in unsent if not each["sent_at"]), _spendable(account)
+            # A job sent without a receipt may already be held. Do not count it twice.
+            need = sum(_micros(each["max_charge"]) for each in unsent if not each["sent_at"])
             if total > self.limit:
                 blocked = BatchError(self.say(f"最多要 ${_usd(total)}，超过上限 ${_usd(self.limit)}，差 ${_usd(total - self.limit)}。{before}", f"This could cost ${_usd(total)}, which is ${_usd(total - self.limit)} over your limit of ${_usd(self.limit)}. {before}"))
+            elif have is None:
+                blocked = BatchError(self.say(f"这把 Key 的预算暂不可用。{before}", f"This key's budget is unavailable. {before}"))
+            elif internal and need > have:
+                blocked = BatchError(self.say(f"最多要 ${_usd(need)}，这把 Key 剩余额度 ${_usd(have)}，差 ${_usd(need - have)}。{before}",
+                                              f"This needs up to ${_usd(need)} and the remaining key allowance is ${_usd(have)}: ${_usd(need - have)} short. {before}"))
             elif need > have:
                 blocked = BatchError(self.say(f"最多要 ${_usd(need)}，这把 Key 现在能用 ${_usd(have)}，差 ${_usd(need - have)}。{before}充值：https://www.askcrawl.com/zh/console/billing/",
                                               f"This needs up to ${_usd(need)} and this key can spend ${_usd(have)} now: ${_usd(need - have)} short. {before} Top up: https://www.askcrawl.com/console/billing/"))
@@ -493,12 +501,14 @@ class _Runner:
 
     def retry(self, order: Order) -> bool:
         """Collect only what failed, once per run of the command and within the limit. A failed answer was not charged."""
-        if self.limit is None or order["key"] in self.retried:
+        if self.limit is None or self.retry_budget == 0 or order["key"] in self.retried:
             return False
         self.retried.add(order["key"])
         try:
             quote = self.client.quote_retry(order["jobs"][0]["id"])
             if not quote["quote_id"]:
+                return False
+            if self.retry_budget is not None and _micros(quote["max_charge"]) > self.retry_budget:
                 return False
             if self.committed() + _micros(quote["max_charge"]) > self.limit:
                 self.short += _micros(quote["max_charge"])
@@ -600,10 +610,10 @@ class _Runner:
                 lines += [self.say(f"同一批题再加一个平台 {engine}（最多 ${_usd(cost)}）：", f"The same questions on one more platform, {engine} (at most ${_usd(cost)}):"), f"  {command}",
                           self.say("  加题：把新题单独存一张表再跑，只付新题的钱。", "  More questions: put only the new ones in a new table, and pay only for those.")]
             have = _spendable(self.client.account())
-            if again:
+            if again and have is not None:
                 result.runs_left = have // again
-                lines.append(self.say(f"这把 Key 还能花 ${_usd(have)}，够原样再跑 {result.runs_left} 次。", f"This key can spend ${_usd(have)} more: enough to run it {result.runs_left} more time(s).") if result.runs_left else
-                             self.say(f"这把 Key 还能花 ${_usd(have)}，再跑一次还差 ${_usd(again - have)}。", f"This key can spend ${_usd(have)} more: ${_usd(again - have)} short of another run."))
+                lines.append(self.say(f"这把 Key 剩余额度 ${_usd(have)}，够原样再跑 {result.runs_left} 次。", f"This key has ${_usd(have)} available, enough for {result.runs_left} more run(s).") if result.runs_left else
+                             self.say(f"这把 Key 剩余额度 ${_usd(have)}，再跑一次还差 ${_usd(again - have)}。", f"This key has ${_usd(have)} available, ${_usd(again - have)} short of another run."))
         except (self.refusal, *OFFLINE):
             lines.append(self.say("下一批的报价这次没拿到，结果不受影响。", "The quote for the next batch could not be fetched. The results are not affected."))
         return lines
@@ -815,9 +825,18 @@ def _seen(job: Job) -> Dict[str, Any]:
     return {"id": job["id"], "created_at": job.get("created_at"), "max_charge": job["max_charge"], "charged": job["charged"], "pending": job["counts"]["pending"], "failed": job["counts"]["failed"]}
 
 
-def _spendable(account: Dict[str, Any]) -> int:
-    """The balance, or what is left of the key's own limits if that is less."""
-    limits = ((account.get("key") or {}).get("budget") or {}).values()
+def _spendable(account: Dict[str, Any]) -> Optional[int]:
+    """Only an absent allowance selects wallet funding. None means read existing jobs only."""
+    key = account.get("key") or {}
+    if "internal_budget" in key:
+        budget = key["internal_budget"]
+        if not isinstance(budget, dict) or budget.get("role") not in ("local", "commercial") or budget.get("status") != "active":
+            return None
+        remaining = budget.get("remaining")
+        if not isinstance(remaining, str) or not re.fullmatch(r"(?:0|[1-9][0-9]{0,8})(?:\.[0-9]{1,6})?", remaining):
+            return None
+        return _micros(remaining)
+    limits = (key.get("budget") or {}).values()
     return max(0, min([_micros(account["balance"]), *(_micros(each["remaining"]) for each in limits if each["remaining"] is not None)]))
 
 

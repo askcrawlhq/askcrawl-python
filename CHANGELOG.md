@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.6.1 (2027-01-01)
+
+- Show basic and 100-question prices, a dependency-free HTTP example with a spending cap, and evidence checks. No API changes.
+
 ## 0.6.0 (2026-12-30)
 
 - `askcrawl sources FOLDER` quotes unique posts per site. Add `--max-spend` to look them up, resume safely and export public metadata with answer and question counts. A CSV with a `url` column works too.

@@ -21,7 +21,7 @@ from .batch import Batch, run_again, run_batch
 from .run import Run
 from .types import Answer, Brand, Job, Money, Prompt, Quote, RetryQuote
 
-__version__ = "0.6.0"
+__version__ = "0.6.1"
 DEFAULT_BASE_URL = "https://api.askcrawl.com"
 DEMO_KEY = "ac_DEMO-public-samples-no-charge"
 """The public demo key. It returns saved sample answers in the live format: nothing is collected or charged."""

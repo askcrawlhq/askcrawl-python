@@ -27,6 +27,7 @@ class FakeApi:
     """Questions say what happens to them: "once" fails the first time, "always" every time, "decline" is refused, "blank" has no answer."""
 
     def __init__(self):
+        self.key = {}
         self.jobs, self.keys, self.quotes, self.log = {}, {}, {}, []
         self.cut, self.page, self.price, self.refuse, self.balance, self.open, self.picks, self.key_id = None, 100, PRICE, {}, 5_000_000, 2_000, {}, "k1"
         self.unread, self.down, self.busy = set(), set(), {}  # Answers whose names cannot be read, jobs whose answers all fail, errors given once.
@@ -70,7 +71,7 @@ class FakeApi:
     def answer(self, method, path, query, headers, body):
         parts = path.split("/")[2:]
         if parts == ["account"]:
-            return 200, {"balance": usd(self.balance - self.charged), "held": "0", "key": {"id": self.key_id, "budget": {"daily": {"remaining": None}}}, "jobs": {"open_answers": 0, "max_open_answers": self.open}}
+            return 200, {"balance": usd(self.balance - self.charged), "held": "0", "key": {"id": self.key_id, "budget": {"daily": {"remaining": None}}, **self.key}, "jobs": {"open_answers": 0, "max_open_answers": self.open}}
         if parts[-1] == "evidence":
             return 200, {"item": {"screenshot_url": "https://example.org/shot"}}
         if parts == ["answers", "quote"]:
@@ -207,6 +208,57 @@ class BatchTest(unittest.TestCase):
         with self.assertRaisesRegex(BatchError, r"can spend \$1 now: \$0\.5 short\. Nothing was submitted"):
             self.batch(questions, max_spend="1.5")
         self.assertEqual((self.api.jobs, os.listdir(".")), ({}, []))
+
+    def test_key_allowance_is_separate_from_wallet_and_never_overrides_max_spend(self):
+        self.api.key = {"budget": {"daily": {"remaining": "0.009999"}}}
+        with self.assertRaisesRegex(BatchError, r"0\.000001 short.*Top up"):
+            self.batch(["one"], max_spend=1)
+        self.api.balance = 0
+        self.api.key = {"internal_budget": {"role": "local", "status": "active", "remaining": "10"}}
+        with self.assertRaisesRegex(BatchError, "over your limit"):
+            self.batch(["one"], max_spend="0.009999")
+        self.assertEqual(self.batch(["one"], max_spend="0.01").runs_left, 1000)
+        self.api.balance = 5_000_000
+        self.api.key["internal_budget"] = {"role": "commercial", "status": "active", "remaining": "0.009999"}
+        with self.assertRaisesRegex(BatchError, r"0\.000001 short") as error:
+            self.batch(["two"], max_spend=1)
+        self.assertNotIn("Top up", str(error.exception))
+        self.api.key["internal_budget"]["remaining"] = "0.010000"
+        self.assertEqual(self.batch(["two"], max_spend=1).runs_left, 1)
+        self.assertEqual(self.api.count("POST answers"), 2)
+
+    def test_blocked_or_invalid_allowances_never_fall_back_to_wallet_funds(self):
+        active = {"role": "local", "status": "active", "remaining": "1"}
+        amounts = [None, 1, True, "", "NaN", "1e2", "-1", "01", "1.0000001", "1\n", "1" * 40]
+        for value in [None, [], "1", {}, {"role": "local", "status": "active"}, dict(active, role="other"), dict(active, status="blocked"), dict(active, status="other"),
+                      *(dict(active, remaining=amount) for amount in amounts)]:
+            self.api.key = {"internal_budget": value}
+            with self.assertRaisesRegex(BatchError, "budget is unavailable"):
+                self.batch(["one"], max_spend=1)
+        self.assertEqual(self.api.count("POST answers"), 0)
+
+    def test_invalid_allowance_stops_partial_batch_and_still_saves_earlier_answers(self):
+        questions = [f"question {n}" for n in range(150)]
+        self.api.open, self.api.cut = 100, "GET jobs/ID"
+        with self.assertRaises(OSError):
+            self.batch(questions, max_spend=2)
+        self.api.cut, self.api.key = None, {"internal_budget": None}
+        with self.assertRaisesRegex(BatchError, "budget is unavailable"):
+            self.batch(questions, max_spend=2)
+        folder = next(name for name in os.listdir(".") if name.startswith("batch-"))
+        self.assertEqual((len(self.table(folder, "answers.csv")), self.api.count("POST answers")), (100, 1))
+
+    def test_blocked_key_fetches_a_prior_job_without_resubmitting_failed_answers(self):
+        self.api.cut = "GET jobs/ID"
+        with self.assertRaises(OSError):
+            self.batch(["one", "once"], max_spend=1)
+        self.api.cut = None
+        self.api.key = {"internal_budget": {"role": "commercial", "status": "blocked", "remaining": "0"}}
+        done = self.batch(["one", "once"], max_spend=1)
+        self.assertEqual((len(done.answers), len(done.missing), done.runs_left), (2, 1, None))
+        self.api.key["internal_budget"] = None
+        self.assertEqual(len(self.batch(["one", "once"], max_spend=1).answers), 2)
+        self.assertEqual((self.api.count("POST answers"), self.api.count("POST jobs/ID/retry")), (1, 0))
 
     def test_splits_within_the_limits_and_continues_from_a_receipt_that_never_arrived(self):
         questions = [f"question {n}" for n in range(180)]
